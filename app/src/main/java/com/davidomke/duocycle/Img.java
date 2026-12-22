@@ -32,6 +32,16 @@ public final class Img {
                     && sample < 16) {
                 sample *= 2;
             }
+            // v0.3.13: hard pixel cap. The loop above stops as soon as ONE
+            // dimension is small, so a panorama/tall-strip file decoded at
+            // full size (tens of MB) and OOM is an Error the old
+            // catch(Exception) never saw. ~10MP covers every real screen.
+            while (bounds.outWidth > 0 && bounds.outHeight > 0
+                    && (long) (bounds.outWidth / sample)
+                            * (bounds.outHeight / sample) > 10_000_000L
+                    && sample < 64) {
+                sample *= 2;
+            }
             BitmapFactory.Options opts = new BitmapFactory.Options();
             opts.inSampleSize = sample;
             opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
@@ -40,7 +50,7 @@ public final class Img {
             Bitmap bmp = BitmapFactory.decodeStream(in2, null, opts);
             in2.close();
             return bmp;
-        } catch (Exception e) {
+        } catch (Throwable e) {
             Store.log(ctx, "decode failed " + uriStr + ": " + e);
             return null;
         }
@@ -85,7 +95,7 @@ public final class Img {
                 bmp = scaled;
             }
             return bmp;
-        } catch (Exception e) {
+        } catch (Throwable e) {
             Store.log(ctx, "widget decode failed " + uriStr + ": " + e);
             return null;
         }
@@ -103,7 +113,7 @@ public final class Img {
             in.close();
             if (o.outWidth <= 0 || o.outHeight <= 0) return null;
             return new int[]{o.outWidth, o.outHeight};
-        } catch (Exception e) {
+        } catch (Throwable e) {
             return null;
         }
     }
@@ -157,10 +167,16 @@ public final class Img {
     /** Draw a source rect of a bitmap (baked-bar crop) into a dest rect. */
     public static void drawIntoSrc(Canvas canvas, Bitmap bmp, Rect src,
                                    int[] r, int alpha) {
-        if (bmp == null || r == null) return;
+        if (bmp == null || r == null || bmp.isRecycled()) return;
+        Rect use = src;
+        if (use != null && (use.left < 0 || use.top < 0
+                || use.right > bmp.getWidth() || use.bottom > bmp.getHeight()
+                || use.width() <= 0 || use.height() <= 0)) {
+            use = null; // invalid crop: whole bitmap beats a crash
+        }
         Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
         p.setAlpha(alpha);
-        canvas.drawBitmap(bmp, src, new Rect(r[0], r[1], r[2], r[3]), p);
+        canvas.drawBitmap(bmp, use, new Rect(r[0], r[1], r[2], r[3]), p);
     }
 
     /** Thin divider line between collage panels. */

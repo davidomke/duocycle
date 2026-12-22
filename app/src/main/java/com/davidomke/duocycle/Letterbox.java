@@ -38,7 +38,7 @@ public final class Letterbox {
      * luminance 0..255, length w*h.
      */
     public static int[] detectBand(int[] lum, int w, int h) {
-        if (lum == null || w < 16 || h < 32 || lum.length < w * h) return null;
+        if (lum == null || w < 16 || h < 32 || (long) w * h > lum.length) return null;
         float[] detail = new float[h];
         for (int y = 0; y < h; y++) {
             long sum = 0;

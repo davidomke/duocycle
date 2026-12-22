@@ -1,7 +1,7 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: v0.3.12, github.com/davidomke/duocycle
+Status: v0.3.13, github.com/davidomke/duocycle
   - BAKED-IN BARS TRIMMED (v0.3.12): many downloaded wallpapers are a
     wide picture pasted into a tall canvas with blurred bars baked
     into the file. That file IS portrait, so Portrait fit Top/Collage

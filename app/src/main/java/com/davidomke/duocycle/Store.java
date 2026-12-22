@@ -65,6 +65,21 @@ public final class Store {
         android.util.Log.i("DuoCycle", msg);
     }
 
+    /** Uncaught-crash stack to SEND-ME.log (v0.3.13). Deliberately NOT
+     *  synchronized on log(): the crashing thread may already hold it. */
+    public static void logCrash(Context c, Thread t, Throwable e) {
+        try {
+            java.io.StringWriter sw = new java.io.StringWriter();
+            e.printStackTrace(new java.io.PrintWriter(sw));
+            String stamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+                    .format(new Date());
+            FileWriter w = new FileWriter(logFile(c), true);
+            w.write(stamp + " CRASH build=" + BuildInfo.STAMP
+                    + " thread=" + (t == null ? "?" : t.getName()) + "\n" + sw + "\n");
+            w.close();
+        } catch (Throwable ignored) { }
+    }
+
     // ---------- entries ----------
     public static List<Entry> sampleEntries() {
         List<Entry> out = new ArrayList<>();

@@ -160,7 +160,11 @@ public class DuoWallpaperService extends WallpaperService {
                 }
             };
 
-    /** Detect baked-in blurred/solid bars on a small decode of uri. */
+    /** Detect baked-in blurred/solid bars on a tiny decode of uri.
+     *  v0.3.13: fully guarded — this runs inside the wallpaper engine,
+     *  where any throw (HARDWARE-config bitmap getPixels, OOM Error,
+     *  decoder quirks on odd formats) used to kill the whole process.
+     *  Failure caches a negative so a bad file is never retried. */
     private static int[] cachedLetterbox(Context ctx, String uri) {
         if (uri == null) return null;
         synchronized (LETTERBOX_CACHE) {
@@ -168,19 +172,32 @@ public class DuoWallpaperService extends WallpaperService {
             if (hit != null) return hit.length == 2 ? hit : null;
         }
         int[] band = null;
-        Bitmap small = Img.decodeCapped(ctx, uri, 192, 512);
-        if (small != null) {
-            int w = small.getWidth(), h = small.getHeight();
-            int[] px = new int[w * h];
-            small.getPixels(px, 0, w, 0, 0, w, h);
-            int[] lum = new int[w * h];
-            for (int i = 0; i < px.length; i++) {
-                int c = px[i];
-                lum[i] = (((c >> 16) & 0xff) * 299 + ((c >> 8) & 0xff) * 587
-                        + (c & 0xff) * 114) / 1000;
+        Bitmap small = null;
+        try {
+            small = Img.decodeCapped(ctx, uri, 128, 256);
+            if (small != null && !small.isRecycled()) {
+                int w = small.getWidth(), h = small.getHeight();
+                if (w >= 16 && h >= 32 && (long) w * h <= 128L * 256L
+                        && small.getConfig() != Bitmap.Config.HARDWARE) {
+                    int[] px = new int[w * h];
+                    small.getPixels(px, 0, w, 0, 0, w, h);
+                    int[] lum = new int[w * h];
+                    for (int i = 0; i < px.length; i++) {
+                        int c = px[i];
+                        lum[i] = (((c >> 16) & 0xff) * 299 + ((c >> 8) & 0xff) * 587
+                                + (c & 0xff) * 114) / 1000;
+                    }
+                    band = Letterbox.detectBand(lum, w, h);
+                }
             }
-            band = Letterbox.detectBand(lum, w, h);
-            small.recycle();
+        } catch (Throwable t) {
+            band = null;
+            try { Store.log(ctx, "letterbox detect failed uri=" + uri + ": " + t); }
+            catch (Throwable ignored) { }
+        } finally {
+            if (small != null && !small.isRecycled()) {
+                try { small.recycle(); } catch (Throwable ignored) { }
+            }
         }
         synchronized (LETTERBOX_CACHE) {
             LETTERBOX_CACHE.put(uri, band != null ? band : new int[0]);
@@ -389,7 +406,16 @@ public class DuoWallpaperService extends WallpaperService {
                     + Store.phase(ctx) + "|" + uri + "|" + width + "x" + height
                     + "|fit" + fit;
             if (!key.equals(curKey)) {
-                Frame next = buildFrame(ctx, entry, uri, fit);
+                Frame next = null;
+                try {
+                    next = buildFrame(ctx, entry, uri, fit);
+                } catch (Throwable t) {
+                    // v0.3.13: a decode/detect failure must degrade to the
+                    // fallback gradient, never crash the wallpaper process.
+                    try { Store.log(ctx, "buildFrame failed role=" + role
+                            + " uri=" + uri + ": " + t); } catch (Throwable ignored) { }
+                    next = null;
+                }
                 if (next != null) {
                     if (prevFrame != null) prevFrame.recycle();
                     prevFrame = curFrame;
@@ -411,8 +437,10 @@ public class DuoWallpaperService extends WallpaperService {
                         + " fit=" + PortraitLayout.fitLabel(fit)
                         + " " + (curFrame != null ? curFrame.info
                                 : "effective=fallback-gradient");
-                Store.log(ctx, line);
-                if (!preview) Store.recordLastDraw(ctx, line);
+                try {
+                    Store.log(ctx, line);
+                    if (!preview) Store.recordLastDraw(ctx, line);
+                } catch (Throwable ignored) { }
             }
             SurfaceHolder holder = getSurfaceHolder();
             Canvas canvas = null;
@@ -434,8 +462,9 @@ public class DuoWallpaperService extends WallpaperService {
                         Img.drawFallback(canvas, width, height, role);
                     }
                 }
-            } catch (Exception e) {
-                Store.log(ctx, "draw error role=" + role + ": " + e);
+            } catch (Throwable e) {
+                try { Store.log(ctx, "draw error role=" + role + ": " + e); }
+                catch (Throwable ignored) { }
             } finally {
                 if (canvas != null) {
                     try { holder.unlockCanvasAndPost(canvas); } catch (Exception ignored) { }
@@ -517,10 +546,12 @@ public class DuoWallpaperService extends WallpaperService {
         }
 
         private static android.graphics.Rect srcRect(Bitmap bmp, int[] band) {
-            int top = bmp.getHeight() * band[0] / 1000;
-            int bottom = Math.max(top + 1, bmp.getHeight() * band[1] / 1000);
-            return new android.graphics.Rect(0, top, bmp.getWidth(),
-                    Math.min(bottom, bmp.getHeight()));
+            if (bmp == null || band == null || band.length != 2) return null;
+            int h = bmp.getHeight(), w = bmp.getWidth();
+            if (w <= 0 || h <= 0) return null;
+            int top = Math.max(0, Math.min(h - 1, h * band[0] / 1000));
+            int bottom = Math.max(top + 1, Math.min(h, h * band[1] / 1000));
+            return new android.graphics.Rect(0, top, w, bottom);
         }
 
         /**

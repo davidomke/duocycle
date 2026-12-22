@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.3.13 — 2026-12-22
+
+- Crash hardening after a v0.3.12 crash on install: letterbox
+  detection now runs on a tiny (<=128x256) decode, fully guarded —
+  HARDWARE-config bitmaps, decoder failures and OOM degrade to
+  "no baked bars" and cache a negative instead of killing the
+  wallpaper process. Frame building and drawing catch Throwable and
+  fall back to the gradient. Image decode catches Throwable (OOM is
+  an Error) and caps decoded size at ~10MP so panorama/tall-strip
+  files can't decode at full size. Crop rects are clamped/validated.
+- Uncaught exceptions now write their stack trace to SEND-ME.log
+  before the process dies.
+
 ## v0.3.12 — 2026-12-22
 
 - Baked-in letterbox bars trimmed for Portrait fit: many downloaded
