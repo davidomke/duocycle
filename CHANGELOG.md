@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.3.11 — 2026-12-22
+
+- Portrait fit (single-screen phones): new Center / Top / Collage
+  setting in the Single Screen card for wide photos that don't fill a
+  tall screen. Center is the original centre-crop fill and stays the
+  default. Top shows the whole photo fit-by-width anchored up high
+  with a gradient below. Collage stacks the whole photo over the next
+  wide/square picture in the folder with a thin divider — pairing is
+  deterministic, falls back to Top when no partner is nearby, and
+  Prev/Next/history/widget filename still refer to the main picture.
+  Portrait-enough photos and dual-screen surfaces are untouched.
+
 ## v0.3.10 — 2026-12-22
 
 - Priority-name matching fix: names now match against the full

@@ -82,7 +82,7 @@ public class MainActivity extends Activity {
     private TextView diagText;
     private TextView diagHeader;
     private boolean diagExpanded = false;
-    private LinearLayout intervalRow, dimRow, sourceRow, photoSourceRow, boostRow;
+    private LinearLayout intervalRow, dimRow, sourceRow, photoSourceRow, boostRow, fitRow;
     private Switch shuffleSwitch;
     private Switch doubleTapSwitch;
     private Switch autoFavSwitch;
@@ -605,6 +605,18 @@ public class MainActivity extends Activity {
         addSpace(single, 6);
         sourceRow = chipRow();
         single.addView(sourceRow);
+        addSpace(single, 10);
+        single.addView(text("Portrait fit", 16.5f, TEXT, true));
+        addSpace(single, 4);
+        single.addView(text("When a wide photo doesn't fill a tall phone screen: "
+                + "Center crops it to fill (the original look), Top shows the whole "
+                + "photo up high with gradient below, and Collage pairs it with the "
+                + "next wide or square picture in your folder, stacked. Photos that "
+                + "already fill the screen are untouched either way.",
+                14.5f, MUTED, false));
+        addSpace(single, 6);
+        fitRow = chipRow();
+        single.addView(fitRow);
         root.addView(single);
 
         // ---- Widget ----
@@ -988,6 +1000,23 @@ public class MainActivity extends Activity {
                 }
             }));
         }
+        if (fitRow != null) {
+            fitRow.removeAllViews();
+            String[] fits = {"Center", "Top", "Collage"};
+            for (int i = 0; i < fits.length; i++) {
+                final int idx = i;
+                final boolean selected = Store.portraitFit(this) == i;
+                fitRow.addView(chip(fits[i], selected, new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (selected) { toast("Portrait fit already " + fits[idx]); return; }
+                        Store.setPortraitFit(MainActivity.this, idx);
+                        DuoWallpaperService.redrawAll("portraitFit");
+                        toast("Portrait fit: " + fits[idx]);
+                        refreshAll();
+                    }
+                }));
+            }
+        }
         shuffleSwitch.setChecked(Store.shuffle(this));
         if (doubleTapSwitch != null) doubleTapSwitch.setChecked(Store.doubleTapEnabled(this));
         if (boostRow != null) {
@@ -1066,6 +1095,8 @@ public class MainActivity extends Activity {
                 ? "  (none yet — set DuoCycle as live wallpaper first)\n"
                 : indent(seen));
         sb.append("Interval: every ").append(Store.intervalMin(this)).append(" min\n");
+        sb.append("Portrait fit (single screen): ")
+          .append(PortraitLayout.fitLabel(Store.portraitFit(this))).append("\n");
         Store.FavCounts fc = Store.favCounts(this);
         sb.append("Favorites boost: ").append(FavoritesPolicy.boostLabel(Store.boostEvery(this)))
           .append("  •  pool ").append(fc.boosted).append(" of ").append(fc.total)

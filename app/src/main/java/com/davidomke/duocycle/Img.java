@@ -91,6 +91,23 @@ public final class Img {
         }
     }
 
+    /** Image dimensions without decoding pixels; null on any failure. */
+    public static int[] bounds(Context ctx, String uriStr) {
+        if (uriStr == null) return null;
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            InputStream in = open(ctx, uriStr);
+            if (in == null) return null;
+            BitmapFactory.decodeStream(in, null, o);
+            in.close();
+            if (o.outWidth <= 0 || o.outHeight <= 0) return null;
+            return new int[]{o.outWidth, o.outHeight};
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private static InputStream open(Context ctx, String uriStr) throws Exception {
         if (uriStr.startsWith("file://")) {
             return new java.io.FileInputStream(uriStr.substring("file://".length()));
@@ -117,6 +134,40 @@ public final class Img {
             dim.setColor(Color.argb((int) (255 * dimPercent / 100f * alpha / 255f), 0, 0, 0));
             canvas.drawRect(0, 0, w, h, dim);
         }
+    }
+
+    /** DuoCycle teal-to-purple gradient, the backdrop behind portrait-fit
+     *  panels so spare screen reads as intentional, not letterbox black. */
+    public static void drawGradient(Canvas canvas, int w, int h, int alpha) {
+        Paint grad = new Paint();
+        grad.setShader(new LinearGradient(0, 0, 0, h,
+                Color.rgb(8, 47, 58), Color.rgb(38, 16, 66), Shader.TileMode.CLAMP));
+        grad.setAlpha(alpha);
+        canvas.drawRect(0, 0, w, h, grad);
+    }
+
+    /** Draw a bitmap into an exact rect (contain/top panel), with alpha. */
+    public static void drawInto(Canvas canvas, Bitmap bmp, int[] r, int alpha) {
+        if (bmp == null || r == null) return;
+        Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
+        p.setAlpha(alpha);
+        canvas.drawBitmap(bmp, null, new Rect(r[0], r[1], r[2], r[3]), p);
+    }
+
+    /** Thin divider line between collage panels. */
+    public static void drawDivider(Canvas canvas, int w, int y, int divH, int alpha) {
+        if (divH <= 0) return;
+        Paint p = new Paint();
+        p.setColor(Color.argb(alpha, 45, 212, 191));
+        canvas.drawRect(0, y, w, y + divH, p);
+    }
+
+    /** Dim overlay over the whole surface, alpha-scaled for crossfade. */
+    public static void drawDim(Canvas canvas, int w, int h, int alpha, int dimPercent) {
+        if (dimPercent <= 0) return;
+        Paint dim = new Paint();
+        dim.setColor(Color.argb((int) (255 * dimPercent / 100f * alpha / 255f), 0, 0, 0));
+        canvas.drawRect(0, 0, w, h, dim);
     }
 
     public static void drawFallback(Canvas canvas, int w, int h, String role) {

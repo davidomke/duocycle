@@ -1,7 +1,19 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: v0.3.10, github.com/davidomke/duocycle
+Status: v0.3.11, github.com/davidomke/duocycle
+  - PORTRAIT FIT (v0.3.11, single-screen phones): new setting in the
+    SINGLE SCREEN card for wide photos that don't fill a tall screen.
+    Center = original centre-crop fill (default, nothing changes until
+    you pick otherwise). Top = whole photo shown fit-by-width anchored
+    up high, teal-purple gradient below. Collage = whole photo in the
+    top half plus the next wide/square picture in your folder stacked
+    in the bottom half with a thin divider (deterministic: same picture
+    always pairs with the same partner; if none is found nearby it
+    falls back to Top). Prev/Next/history and the widget filename still
+    refer to the main (top) picture only — the collage partner is
+    display-only. Photos that already fill the screen, and both Duo
+    screens, are untouched in every mode.
   - PRIORITY-NAME MATCHING FIX (v0.3.10): names now match against the
     FULL filename plus the subfolder name, not just the pair prefix.
     Before, a name after -top/-bottom (beach-top-alex.jpg) or only in
@@ -44,10 +56,12 @@ pick and widgets carry over; NO wallpaper re-apply needed.
 
 Verify this build:
 1. Install over; header reads "Build __STAMP__".
-2. Mini widget: wallpaper clearly visible through the card now; a long
-   file name wraps to two lines instead of "0014_Po...llpaper". If
-   placed tall, pills fill the height and text is larger; resize and
-   confirm text rescales. Countdown strip translucent, name wraps too.
+2. Portrait fit (phone): SINGLE SCREEN card -> Portrait fit. It starts
+   on Center (unchanged look). Tap Collage, go home: a wide photo now
+   shows whole in the top half with another wide/square picture below
+   it; Next/Prev still step one picture at a time and the widget name
+   is the top picture. Tap Top: whole photo up high, gradient below.
+   A tall/portrait photo fills the screen in all three modes.
 3. UPDATES card: "Check for updates" — with this release being the
    latest, it should say you're up to date (needs internet).
 4. Quick regression: widget Next/Prev + star, Mini Next/Prev, interval

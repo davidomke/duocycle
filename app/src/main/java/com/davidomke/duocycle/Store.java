@@ -260,6 +260,20 @@ public final class Store {
     public static boolean shuffle(Context c) { return prefs(c).getBoolean("shuffle", false); }
     public static int dimPercent(Context c) { return prefs(c).getInt("dimPercent", 15); }
     public static int singleSource(Context c) { return prefs(c).getInt("singleSource", SOURCE_TOP); }
+    /**
+     * Portrait fit (v0.3.11): what a single portrait screen does with a
+     * photo too wide to fill it. Default Center = the original
+     * centre-crop fill, so existing installs see no change until the
+     * user picks Top or Collage in the Single Screen card.
+     */
+    public static int portraitFit(Context c) {
+        return PortraitLayout.clampFit(prefs(c).getInt("portraitFit", PortraitLayout.FIT_CENTER));
+    }
+    public static void setPortraitFit(Context c, int fit) {
+        int f = PortraitLayout.clampFit(fit);
+        prefs(c).edit().putInt("portraitFit", f).commit();
+        log(c, "portraitFit=" + PortraitLayout.fitLabel(f));
+    }
     public static int currentIndex(Context c) { return prefs(c).getInt("currentIndex", 0); }
     public static int phase(Context c) { return prefs(c).getInt("phase", 0); }
     public static long nextChange(Context c) { return prefs(c).getLong("nextChange", 0L); }

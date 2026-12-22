@@ -13,7 +13,7 @@ AJAR="$SDK/platforms/android-35/android.jar"
 APP=app/src/main
 B=build
 STAMP="$(TZ=America/Detroit date +%Y%m%d-%H%M)"
-VERSION="0.3.10"
+VERSION="0.3.11"
 VERSION_NAME="$VERSION-$STAMP"
 VERSION_CODE="$(TZ=America/Detroit date +%s)"
 VERSION_CODE=$((VERSION_CODE / 60))   # epoch minutes, monotonic
@@ -90,6 +90,11 @@ echo "== widget-text test (filename wrap break points) =="
 javac -encoding UTF-8 -d "$B/test" \
   "$APP/java/com/davidomke/duocycle/WidgetText.java" tools/WidgetTextTest.java
 java -cp "$B/test" WidgetTextTest
+
+echo "== portrait-layout test (fit rects, collage panels, partner scan) =="
+javac -encoding UTF-8 -d "$B/test" \
+  "$APP/java/com/davidomke/duocycle/PortraitLayout.java" tools/PortraitLayoutTest.java
+java -cp "$B/test" PortraitLayoutTest
 
 echo "== RemoteViews layout audit (allowed classes only) =="
 # A plain <View> in a widget layout made Samsung refuse the widget in
