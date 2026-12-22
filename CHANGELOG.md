@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.3.16 — 2026-12-22
+
+- Smarter Collage pairing: the bottom panel now MATCHES the top
+  picture instead of being the next wide file. The whole folder is
+  scored by shared filename tokens (band/franchise/person names,
+  weighted by rarity so a token two files share beats one hundreds
+  share), same-subfolder bonus, and close numeric prefixes; generic
+  and scene words (wallpaper, photo, live, beach, album...) are
+  stripped first. Best matches are bounds-checked in score order
+  (capped), choice cached per picture, deterministic with
+  nearest-forward tie-break. No name match anywhere falls back to
+  the previous next-suitable-picture scan. Entries now record their
+  subfolder (new TSV column, preserving rescan backfills it).
+  Diagnostics "Last draw" shows partner + match score/shared tokens.
+
 ## v0.3.15 — 2026-12-22
 
 - Gradient backdrop polish: wherever a picture doesn't fill the

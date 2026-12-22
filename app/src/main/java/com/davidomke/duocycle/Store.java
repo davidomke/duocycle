@@ -27,6 +27,8 @@ public final class Store {
         public String singleUri;   // unpaired image used on every screen, may be null
         public String matchKey;    // full filename(s)+subfolder for priority-name
                                    // matching (v0.3.10); null on pre-0.3.10 scans
+        public String folder;      // subfolder name, "" at root (v0.3.16
+                                   // collage matching); null on older scans
         public boolean isPair() { return singleUri == null; }
         public String displayName() { return prefix; }
         /** Text priority names match against; prefix until a rescan fills matchKey. */
@@ -103,7 +105,8 @@ public final class Store {
               .append(nz(e.topUri)).append('\t')
               .append(nz(e.bottomUri)).append('\t')
               .append(nz(e.singleUri)).append('\t')
-              .append(nz(e.matchKey)).append('\n');
+              .append(nz(e.matchKey)).append('\t')
+              .append(nz(e.folder)).append('\n');
         }
         // Indices may shift with a new/rescanned folder, so the Previous
         // back-stack (stored indices) is no longer trustworthy. Same for
@@ -143,7 +146,8 @@ public final class Store {
               .append(nz(e.topUri)).append('\t')
               .append(nz(e.bottomUri)).append('\t')
               .append(nz(e.singleUri)).append('\t')
-              .append(nz(e.matchKey)).append('\n');
+              .append(nz(e.matchKey)).append('\t')
+              .append(nz(e.folder)).append('\n');
         }
         SharedPreferences.Editor ed = p.edit().putString("entries", sb.toString());
         Integer mappedCur = curPrefix != null ? newIndex.get(curPrefix) : null;
@@ -174,12 +178,13 @@ public final class Store {
                 + " entries, current " + curPrefix + " -> index " + mappedCur);
     }
 
-    /** True when a picked folder's entries predate matchKey (pre-0.3.10 scan). */
+    /** True when entries predate matchKey (pre-0.3.10) or folder
+     *  (pre-0.3.16); a preserving rescan backfills both. */
     public static boolean entriesNeedMatchKeyBackfill(Context c) {
         String folder = prefs(c).getString("folderUri", "");
         if (folder == null || folder.isEmpty()) return false;
         for (Entry e : loadEntries(c)) {
-            if (e.matchKey == null) return true;
+            if (e.matchKey == null || e.folder == null) return true;
         }
         return false;
     }
@@ -200,6 +205,9 @@ public final class Store {
                 e.bottomUri = emptyToNull(p[2]);
                 e.singleUri = emptyToNull(p[3]);
                 e.matchKey = p.length >= 5 ? emptyToNull(p[4]) : null;
+                // Col 6 absent on pre-0.3.16 scans -> null (unknown),
+                // present-but-empty -> "" (root). Backfill keys off null.
+                e.folder = p.length >= 6 ? p[5] : null;
                 out.add(e);
             }
         }

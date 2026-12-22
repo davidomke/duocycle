@@ -65,6 +65,9 @@ public final class Scanner {
             en.matchKey = FavoritesPolicy.matchKey(en.prefix,
                     e.getValue()[0], folderByName.get(e.getValue()[0]),
                     e.getValue()[1], folderByName.get(e.getValue()[1]));
+            String pf = folderByName.get(e.getValue()[0]);
+            en.folder = pf != null ? pf : folderByName.get(e.getValue()[1]);
+            if (en.folder == null) en.folder = "";
             res.entries.add(en);
             res.pairCount++;
         }
@@ -73,6 +76,7 @@ public final class Scanner {
             en.prefix = stripExt(s);
             en.singleUri = byName.get(s);
             en.matchKey = FavoritesPolicy.matchKey(s, folderByName.get(s));
+            en.folder = folderByName.get(s) == null ? "" : folderByName.get(s);
             res.entries.add(en);
             res.singleCount++;
         }

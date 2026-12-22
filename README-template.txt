@@ -1,7 +1,16 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: v0.3.15, github.com/davidomke/duocycle
+Status: v0.3.16, github.com/davidomke/duocycle
+  - SMARTER COLLAGE PAIRING (v0.3.16): the bottom collage picture
+    now MATCHES the top one. DuoCycle scores the whole folder by
+    shared filename words (band/franchise/person names, rare words
+    count most), same subfolder, and close numbering, then picks the
+    best match that panels well — a Switchfoot live photo pairs with
+    Switchfoot art anywhere in the folder, not whatever band is
+    next. No name match anywhere falls back to the old next-suitable
+    picture. Same picture always pairs the same way; Diagnostics
+    "Last draw" shows the partner and match score.
   - GRADIENT BACKDROP (v0.3.15): wherever a picture doesn't fill the
     screen — Collage gaps, Top mode below the photo, the fallback
     screen — the backdrop is now a richer teal-to-deep-purple

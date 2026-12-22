@@ -150,6 +150,18 @@ public class DuoWallpaperService extends WallpaperService {
         return b;
     }
 
+    // Collage partner choice cache: entriesHash|prefix -> {uri, info}
+    // (uri may be null = no partner). Ranking the whole folder is
+    // cheap, but bounds-checking candidates opens files; cache the
+    // verdict per picture so repeat draws never redo it (v0.3.16).
+    private static final java.util.Map<String, String[]> PARTNER_CACHE =
+            new java.util.LinkedHashMap<String, String[]>(64, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(
+                        java.util.Map.Entry<String, String[]> e) {
+                    return size() > 256;
+                }
+            };
+
     // Baked-letterbox cache: uri -> {topPermille,bottomPermille} or
     // empty array for "checked, none". Bounded like BOUNDS_CACHE.
     private static final java.util.Map<String, int[]> LETTERBOX_CACHE =
@@ -555,43 +567,123 @@ public class DuoWallpaperService extends WallpaperService {
         }
 
         /**
-         * Deterministic collage partner: scan forward from the current
-         * entry (wrapping, capped) for the first landscape/square
-         * picture — including portrait files whose baked-in band is
-         * wide (v0.3.12). Prev/Next/history/filename still refer to
-         * the current entry only; the partner is display-only.
-         * partnerInfo[0] gets the chosen partner or fallback reason.
+         * Collage partner (v0.3.16 smarter matching): rank the WHOLE
+         * folder by shared filename tokens / same subfolder / numeric
+         * proximity (CollageMatch), then bounds-check the best matches
+         * in order for a wide/square (or baked-band) picture. Only
+         * when nothing matches by name does it fall back to the old
+         * behaviour — first suitable picture scanning forward — so a
+         * Switchfoot live photo pairs with Switchfoot art anywhere in
+         * the folder instead of whatever band happens to be next.
+         * Deterministic; choice cached per entry. Prev/Next/history/
+         * filename still refer to the current entry only.
          */
         private String findPartnerUri(Context ctx, Store.Entry entry,
                                       String[] partnerInfo) {
             List<Store.Entry> entries = Store.loadEntries(ctx);
             int count = entries.size();
             int cur = Store.currentIndex(ctx);
-            if (cur < 0 || cur >= count) cur = 0;
-            int scan = PortraitLayout.partnerScanCount(count);
-            int checked = 0;
-            for (int offset = 1; offset <= scan; offset++) {
-                int idx = PortraitLayout.partnerIndexAt(cur, offset, count);
-                if (idx < 0) continue;
-                Store.Entry cand = entries.get(idx);
-                if (entry != null && cand.prefix != null
-                        && cand.prefix.equals(entry.prefix)) continue;
-                String candUri = Store.uriForRole(ctx, cand, "single");
-                int[] b = cachedBounds(ctx, candUri);
-                checked++;
-                if (b != null && PortraitLayout.isSuitablePartner(b[0], b[1])) {
-                    partnerInfo[0] = cand.prefix + " (" + b[0] + "x" + b[1] + ")";
-                    return candUri;
-                }
-                if (b != null && cachedLetterbox(ctx, candUri) != null) {
-                    partnerInfo[0] = cand.prefix + " (" + b[0] + "x" + b[1]
-                            + ", baked bars trimmed)";
-                    return candUri;
+            if (entry != null && entry.prefix != null) {
+                for (int i = 0; i < count; i++) {
+                    if (entry.prefix.equals(entries.get(i).prefix)) { cur = i; break; }
                 }
             }
-            partnerInfo[0] = "no wide/square/baked-band partner in next "
-                    + checked + " of " + count + " entries";
-            return null;
+            if (cur < 0 || cur >= count) cur = 0;
+            if (count <= 1) {
+                partnerInfo[0] = "no other entries in folder";
+                return null;
+            }
+            long hash = count;
+            for (Store.Entry e : entries) {
+                hash = hash * 31 + (e.prefix == null ? 0 : e.prefix.hashCode());
+            }
+            String cacheKey = hash + "|" + entries.get(cur).prefix;
+            synchronized (PARTNER_CACHE) {
+                String[] hit = PARTNER_CACHE.get(cacheKey);
+                if (hit != null) {
+                    partnerInfo[0] = hit[1];
+                    return hit[0];
+                }
+            }
+            String result = null;
+            String info = null;
+            // 1) Name-matched candidates, best score first. Scoring is
+            // pure string work over the whole folder; only the top
+            // candidates get a bounds check (file open), capped.
+            try {
+                List<String> names = new ArrayList<>(count);
+                List<String> prefixes = new ArrayList<>(count);
+                List<String> folders = new ArrayList<>(count);
+                for (Store.Entry e : entries) {
+                    names.add(e.matchText());
+                    prefixes.add(e.prefix);
+                    folders.add(e.folder);
+                }
+                List<CollageMatch.Ranked> ranked =
+                        CollageMatch.rank(names, prefixes, folders, cur);
+                int checked = 0;
+                for (CollageMatch.Ranked r : ranked) {
+                    if (r.score < CollageMatch.MATCH_MIN_SCORE) break;
+                    if (checked >= 60) break;
+                    Store.Entry cand = entries.get(r.index);
+                    String candUri = Store.uriForRole(ctx, cand, "single");
+                    int[] b = cachedBounds(ctx, candUri);
+                    checked++;
+                    boolean baked = b != null
+                            && !PortraitLayout.isSuitablePartner(b[0], b[1])
+                            && cachedLetterbox(ctx, candUri) != null;
+                    if (b != null && (PortraitLayout.isSuitablePartner(b[0], b[1])
+                            || baked)) {
+                        result = candUri;
+                        info = cand.prefix + " (" + b[0] + "x" + b[1]
+                                + (baked ? ", baked bars trimmed" : "")
+                                + ", match score " + r.score
+                                + (r.shared.isEmpty() ? ", same subfolder"
+                                        : ", shared " + r.shared) + ")";
+                        break;
+                    }
+                }
+            } catch (Throwable t) {
+                try { Store.log(ctx, "collage match failed: " + t); }
+                catch (Throwable ignored) { }
+                result = null;
+            }
+            // 2) Fallback: first suitable picture scanning forward.
+            if (result == null) {
+                int scan = PortraitLayout.partnerScanCount(count);
+                int checked = 0;
+                for (int offset = 1; offset <= scan; offset++) {
+                    int idx = PortraitLayout.partnerIndexAt(cur, offset, count);
+                    if (idx < 0) continue;
+                    Store.Entry cand = entries.get(idx);
+                    if (entry != null && cand.prefix != null
+                            && cand.prefix.equals(entry.prefix)) continue;
+                    String candUri = Store.uriForRole(ctx, cand, "single");
+                    int[] b = cachedBounds(ctx, candUri);
+                    checked++;
+                    if (b != null && PortraitLayout.isSuitablePartner(b[0], b[1])) {
+                        result = candUri;
+                        info = cand.prefix + " (" + b[0] + "x" + b[1]
+                                + ", next suitable, no name match)";
+                        break;
+                    }
+                    if (b != null && cachedLetterbox(ctx, candUri) != null) {
+                        result = candUri;
+                        info = cand.prefix + " (" + b[0] + "x" + b[1]
+                                + ", baked bars trimmed, no name match)";
+                        break;
+                    }
+                }
+                if (result == null) {
+                    info = "no matched or wide/square/baked-band partner in next "
+                            + checked + " of " + count + " entries";
+                }
+            }
+            partnerInfo[0] = info;
+            synchronized (PARTNER_CACHE) {
+                PARTNER_CACHE.put(cacheKey, new String[]{result, info});
+            }
+            return result;
         }
 
         private int srcW(Bitmap b, android.graphics.Rect r) {
