@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.3.17 — 2026-12-22
+
+- Colour-harmony collage fallback: when no picture matches by
+  filename/subfolder, the bottom panel is no longer the next wide
+  file in line (Rosalina galaxy art over a Relient K band photo).
+  Nearby suitable pictures (scan capped at 240 entries, at most 72
+  suitable) are scored by visual harmony with the current one —
+  saturation-weighted mean hue, saturation and brightness from a
+  tiny <=48px decode, cached per URI; similar hues score highest,
+  complementary hues well, the clash zone lowest, achromatic
+  pictures neutral. Name matches still win. Diagnostics "Last
+  draw" shows the harmony score and hues.
+- Name-matched partners may now be somewhat portrait (aspect
+  >= 0.60 instead of square-or-wider): character art is usually
+  portrait, so portrait variants of the matched subject were all
+  rejected and the pairing fell through to an unrelated picture.
+  A shared character token always cleared the score threshold;
+  suitability was the blocker.
+- Compound filename tokens match: powergirl finds power_girl
+  (prefix/suffix containment at 60% score; buried substrings like
+  a-name-in-a-longer-word still do not match).
+
 ## v0.3.16 — 2026-12-22
 
 - Smarter Collage pairing: the bottom panel now MATCHES the top

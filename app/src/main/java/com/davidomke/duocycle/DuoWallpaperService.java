@@ -217,6 +217,63 @@ public class DuoWallpaperService extends WallpaperService {
         return band;
     }
 
+    // Colour-profile cache for collage harmony fallback (v0.3.17):
+    // uri -> {hue, saturation*1000, brightness*1000} or empty array
+    // for "checked, unreadable". Bounded like the other caches.
+    private static final java.util.Map<String, int[]> COLOR_CACHE =
+            new java.util.LinkedHashMap<String, int[]>(128, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(
+                        java.util.Map.Entry<String, int[]> e) {
+                    return size() > 512;
+                }
+            };
+
+    /** Colour profile from a tiny (<=48px) decode; fully guarded like
+     *  cachedLetterbox — failure caches a negative, never throws. */
+    private static ColorHarmony.Profile cachedColorProfile(Context ctx,
+                                                           String uri) {
+        if (uri == null) return null;
+        synchronized (COLOR_CACHE) {
+            int[] hit = COLOR_CACHE.get(uri);
+            if (hit != null) {
+                return hit.length == 3
+                        ? new ColorHarmony.Profile(hit[0], hit[1] / 1000f,
+                                hit[2] / 1000f)
+                        : null;
+            }
+        }
+        ColorHarmony.Profile profile = null;
+        Bitmap small = null;
+        try {
+            small = Img.decodeCapped(ctx, uri, 48, 48);
+            if (small != null && !small.isRecycled()) {
+                int w = small.getWidth(), h = small.getHeight();
+                if (w >= 4 && h >= 4 && (long) w * h <= 48L * 48L
+                        && small.getConfig() != Bitmap.Config.HARDWARE) {
+                    int[] px = new int[w * h];
+                    small.getPixels(px, 0, w, 0, 0, w, h);
+                    profile = ColorHarmony.summarize(px);
+                }
+            }
+        } catch (Throwable t) {
+            profile = null;
+            try { Store.log(ctx, "colour profile failed uri=" + uri + ": " + t); }
+            catch (Throwable ignored) { }
+        } finally {
+            if (small != null && !small.isRecycled()) {
+                try { small.recycle(); } catch (Throwable ignored) { }
+            }
+        }
+        synchronized (COLOR_CACHE) {
+            COLOR_CACHE.put(uri, profile != null
+                    ? new int[]{profile.hue,
+                            Math.round(profile.saturation * 1000),
+                            Math.round(profile.brightness * 1000)}
+                    : new int[0]);
+        }
+        return profile;
+    }
+
     final class DuoEngine extends Engine {
         boolean preview;
         int width, height;
@@ -629,10 +686,13 @@ public class DuoWallpaperService extends WallpaperService {
                     String candUri = Store.uriForRole(ctx, cand, "single");
                     int[] b = cachedBounds(ctx, candUri);
                     checked++;
+                    // v0.3.17: name matches may be somewhat portrait
+                    // (character art usually is); only truly tall
+                    // files need the baked-band path.
                     boolean baked = b != null
-                            && !PortraitLayout.isSuitablePartner(b[0], b[1])
+                            && !PortraitLayout.isSuitableNameMatchPartner(b[0], b[1])
                             && cachedLetterbox(ctx, candUri) != null;
-                    if (b != null && (PortraitLayout.isSuitablePartner(b[0], b[1])
+                    if (b != null && (PortraitLayout.isSuitableNameMatchPartner(b[0], b[1])
                             || baked)) {
                         result = candUri;
                         info = cand.prefix + " (" + b[0] + "x" + b[1]
@@ -648,35 +708,81 @@ public class DuoWallpaperService extends WallpaperService {
                 catch (Throwable ignored) { }
                 result = null;
             }
-            // 2) Fallback: first suitable picture scanning forward.
+            // 2) Fallback (v0.3.17 visual harmony): no name match, so
+            // score nearby suitable pictures by colour harmony with
+            // the current one instead of taking the next in line
+            // (Rosalina galaxy art over a Relient K band photo).
+            // Bounded: scan at most 240 entries forward, collect at
+            // most 72 suitable, tiny-decode colour profiles are
+            // cached per URI, and the verdict is cached per entry —
+            // so the cost is paid once per picture, not per draw.
             if (result == null) {
-                int scan = PortraitLayout.partnerScanCount(count);
-                int checked = 0;
-                for (int offset = 1; offset <= scan; offset++) {
-                    int idx = PortraitLayout.partnerIndexAt(cur, offset, count);
-                    if (idx < 0) continue;
-                    Store.Entry cand = entries.get(idx);
-                    if (entry != null && cand.prefix != null
-                            && cand.prefix.equals(entry.prefix)) continue;
-                    String candUri = Store.uriForRole(ctx, cand, "single");
-                    int[] b = cachedBounds(ctx, candUri);
-                    checked++;
-                    if (b != null && PortraitLayout.isSuitablePartner(b[0], b[1])) {
-                        result = candUri;
-                        info = cand.prefix + " (" + b[0] + "x" + b[1]
-                                + ", next suitable, no name match)";
-                        break;
+                try {
+                    String curUri = Store.uriForRole(ctx, entries.get(cur),
+                            "single");
+                    ColorHarmony.Profile curProfile =
+                            cachedColorProfile(ctx, curUri);
+                    int scan = Math.min(count - 1, 240);
+                    int checked = 0;
+                    int suitable = 0;
+                    int bakedChecks = 0;
+                    String bestUri = null;
+                    String bestInfo = null;
+                    int bestScore = -1;
+                    for (int offset = 1; offset <= scan && suitable < 72;
+                            offset++) {
+                        int idx = PortraitLayout.partnerIndexAt(cur, offset,
+                                count);
+                        if (idx < 0) continue;
+                        Store.Entry cand = entries.get(idx);
+                        if (entry != null && cand.prefix != null
+                                && cand.prefix.equals(entry.prefix)) continue;
+                        String candUri = Store.uriForRole(ctx, cand, "single");
+                        int[] b = cachedBounds(ctx, candUri);
+                        checked++;
+                        if (b == null) continue;
+                        boolean baked = false;
+                        if (!PortraitLayout.isSuitablePartner(b[0], b[1])) {
+                            if (bakedChecks >= 24) continue;
+                            bakedChecks++;
+                            baked = cachedLetterbox(ctx, candUri) != null;
+                            if (!baked) continue;
+                        }
+                        suitable++;
+                        if (curProfile == null) {
+                            // No colour read on the current picture:
+                            // old behaviour, first suitable wins.
+                            bestUri = candUri;
+                            bestInfo = cand.prefix + " (" + b[0] + "x" + b[1]
+                                    + (baked ? ", baked bars trimmed" : "")
+                                    + ", next suitable, no name match)";
+                            break;
+                        }
+                        ColorHarmony.Profile p =
+                                cachedColorProfile(ctx, candUri);
+                        if (p == null) continue;
+                        int harmony = ColorHarmony.score(curProfile, p);
+                        // Strictly greater: ties keep the nearer
+                        // picture, so the choice is deterministic.
+                        if (harmony > bestScore) {
+                            bestScore = harmony;
+                            bestUri = candUri;
+                            bestInfo = cand.prefix + " (" + b[0] + "x" + b[1]
+                                    + (baked ? ", baked bars trimmed" : "")
+                                    + ", colour harmony " + harmony
+                                    + " hue " + curProfile.hue + "->" + p.hue
+                                    + ", no name match)";
+                        }
                     }
-                    if (b != null && cachedLetterbox(ctx, candUri) != null) {
-                        result = candUri;
-                        info = cand.prefix + " (" + b[0] + "x" + b[1]
-                                + ", baked bars trimmed, no name match)";
-                        break;
-                    }
-                }
-                if (result == null) {
-                    info = "no matched or wide/square/baked-band partner in next "
-                            + checked + " of " + count + " entries";
+                    result = bestUri;
+                    info = bestInfo != null ? bestInfo
+                            : "no matched or wide/square/baked-band partner in next "
+                                    + checked + " of " + count + " entries";
+                } catch (Throwable t) {
+                    try { Store.log(ctx, "collage harmony failed: " + t); }
+                    catch (Throwable ignored) { }
+                    result = null;
+                    info = "collage partner search failed: " + t;
                 }
             }
             partnerInfo[0] = info;

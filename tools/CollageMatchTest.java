@@ -98,6 +98,39 @@ public class CollageMatchTest {
         r = CollageMatch.rank(names, prefixes, folders, 0);
         ok(r.get(0).index == 3, "rare token outweighs common token");
 
+        // Compound names (v0.3.17): powergirl pairs power_girl.
+        names = list("powergirl_comic.jpg", "relientk_band.jpg",
+                "power_girl_portrait.jpg");
+        prefixes = list("powergirl_comic", "relientk_band",
+                "power_girl_portrait");
+        folders = list("", "", "");
+        r = CollageMatch.rank(names, prefixes, folders, 0);
+        ok(!r.isEmpty() && r.get(0).index == 2,
+                "powergirl pairs power_girl");
+        ok(r.get(0).score >= CollageMatch.MATCH_MIN_SCORE,
+                "compound match clears threshold");
+
+        // Buried substring must NOT match: lee buried inside sleep.
+        names = list("lee_beach.jpg", "sleep_pie.jpg", "zelda.jpg");
+        prefixes = list("lee_beach", "sleep_pie", "zelda");
+        folders = list("", "", "");
+        r = CollageMatch.rank(names, prefixes, folders, 0);
+        ok(r.isEmpty() || r.get(0).score < CollageMatch.MATCH_MIN_SCORE,
+                "lee does not match sleep");
+
+        // A shared character token clears the threshold even when
+        // common in the folder (the Rosalina case: score, not
+        // threshold, was never the blocker).
+        names = list("rosalina_galaxy.jpg", "rosalina_portrait.jpg",
+                "relientk_band.jpg");
+        prefixes = list("rosalina_galaxy", "rosalina_portrait",
+                "relientk_band");
+        folders = list("", "", "");
+        r = CollageMatch.rank(names, prefixes, folders, 0);
+        ok(!r.isEmpty() && r.get(0).index == 1
+                        && r.get(0).score >= CollageMatch.MATCH_MIN_SCORE,
+                "rosalina pairs rosalina");
+
         System.out.println("CollageMatchTest: " + checks + " checks OK");
     }
 }

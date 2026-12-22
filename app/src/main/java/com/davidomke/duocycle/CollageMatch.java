@@ -148,13 +148,36 @@ public final class CollageMatch {
             if (i == current) continue;
             int score = 0;
             List<String> shared = new ArrayList<>();
+            Set<String> usedCur = new HashSet<>();
             for (String tok : all.get(i)) {
                 if (!curTokens.contains(tok)) continue;
                 shared.add(tok);
-                int f = freq.get(tok) == null ? count : freq.get(tok);
-                // Rare shared token = strong match; common = weak.
-                score += 10 + (f <= 2 ? 10 : f <= 5 ? 6 : f <= 20 ? 3 : 0)
-                        + Math.min(tok.length(), 10) / 2;
+                usedCur.add(tok);
+                score += tokenScore(tok, freq, count);
+            }
+            // Compound names (v0.3.17): "powergirl" vs "power_girl"
+            // share no exact token, so a character split across
+            // naming styles never matched. A token that is the
+            // prefix/suffix of a longer one (min 4 letters) counts
+            // at 60% — prefix/suffix only, so a name buried inside
+            // "meringue" still does not match.
+            for (String tok : all.get(i)) {
+                if (curTokens.contains(tok)) continue;
+                for (String curTok : curTokens) {
+                    if (usedCur.contains(curTok)) continue;
+                    String shorter = tok.length() <= curTok.length()
+                            ? tok : curTok;
+                    String longer = shorter == tok ? curTok : tok;
+                    if (shorter.length() < 4 || longer.length() - shorter.length() > 6) {
+                        continue;
+                    }
+                    if (longer.startsWith(shorter) || longer.endsWith(shorter)) {
+                        shared.add(shorter + "~" + longer);
+                        usedCur.add(curTok);
+                        score += tokenScore(shorter, freq, count) * 3 / 5;
+                        break;
+                    }
+                }
             }
             String folder = folderAt(folders, i);
             if (!curFolder.isEmpty() && curFolder.equalsIgnoreCase(folder)) {
@@ -184,6 +207,14 @@ public final class CollageMatch {
     private static int forwardDist(int current, int idx, int count) {
         int d = (idx - current) % count;
         return d <= 0 ? d + count : d;
+    }
+
+    /** One shared token's score: rare = strong, common = weak. */
+    private static int tokenScore(String tok, Map<String, Integer> freq,
+                                  int count) {
+        int f = freq.get(tok) == null ? count : freq.get(tok);
+        return 10 + (f <= 2 ? 10 : f <= 5 ? 6 : f <= 20 ? 3 : 0)
+                + Math.min(tok.length(), 10) / 2;
     }
 
     private static String folderAt(List<String> folders, int i) {

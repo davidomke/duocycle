@@ -59,6 +59,21 @@ public final class PortraitLayout {
         return (float) imgW / imgH >= PARTNER_MIN_ASPECT;
     }
 
+    /**
+     * A NAME-matched partner may be somewhat portrait (v0.3.17):
+     * character art is often portrait, so a folder full of portrait
+     * Rosalina variants all failed the 0.85 rule and the match fell
+     * through to an unrelated band photo. Contained in the half
+     * panel with gradient at the sides, a 0.60-aspect picture still
+     * panels fine — and a matched subject beats a filled panel.
+     */
+    public static final float NAME_MATCH_MIN_ASPECT = 0.60f;
+
+    public static boolean isSuitableNameMatchPartner(int imgW, int imgH) {
+        if (imgW <= 0 || imgH <= 0) return false;
+        return (float) imgW / imgH >= NAME_MATCH_MIN_ASPECT;
+    }
+
     /** Fit (contain) an image inside a panel, centred. Returns
      *  {left, top, right, bottom} in surface coordinates. */
     public static int[] containRect(int imgW, int imgH,

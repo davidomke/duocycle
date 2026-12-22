@@ -13,7 +13,7 @@ AJAR="$SDK/platforms/android-35/android.jar"
 APP=app/src/main
 B=build
 STAMP="$(TZ=America/Detroit date +%Y%m%d-%H%M)"
-VERSION="0.3.16"
+VERSION="0.3.17"
 VERSION_NAME="$VERSION-$STAMP"
 VERSION_CODE="$(TZ=America/Detroit date +%s)"
 VERSION_CODE=$((VERSION_CODE / 60))   # epoch minutes, monotonic
@@ -99,6 +99,10 @@ echo "== collage-match test (partner token/subfolder matching) =="
 javac -encoding UTF-8 -d "$B/test" \
   "$APP/java/com/davidomke/duocycle/CollageMatch.java" tools/CollageMatchTest.java
 java -cp "$B/test" CollageMatchTest
+echo "== colour-harmony test (collage fallback pairing by hue/brightness) =="
+javac -encoding UTF-8 -d "$B/test" \
+  "$APP/java/com/davidomke/duocycle/ColorHarmony.java" tools/ColorHarmonyTest.java
+java -cp "$B/test" ColorHarmonyTest
 echo "== letterbox test (baked-in blurred bars trimmed for Top/Collage) =="
 javac -encoding UTF-8 -d "$B/test" \
   "$APP/java/com/davidomke/duocycle/Letterbox.java" tools/LetterboxTest.java

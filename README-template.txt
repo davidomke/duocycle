@@ -1,7 +1,17 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: v0.3.16, github.com/davidomke/duocycle
+Status: v0.3.17, github.com/davidomke/duocycle
+  - COLOUR-HARMONY COLLAGE FALLBACK (v0.3.17): when no picture
+    matches by name, the bottom panel is no longer just the next
+    wide file — nearby suitable pictures are scored by colour
+    harmony with the top one (similar or complementary hue, similar
+    brightness, from a tiny decode cached per picture), so galaxy
+    art pairs with deep blue/purple instead of a beige daylight
+    band photo. Name matches still win, and may now be somewhat
+    portrait (character art usually is) instead of needing to be
+    square-or-wider. Compound names match too: powergirl finds
+    power_girl. Diagnostics "Last draw" shows the harmony score.
   - SMARTER COLLAGE PAIRING (v0.3.16): the bottom collage picture
     now MATCHES the top one. DuoCycle scores the whole folder by
     shared filename words (band/franchise/person names, rare words
