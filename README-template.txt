@@ -1,0 +1,91 @@
+DuoCycle — dual-screen wallpaper cycler + widgets
+BUILD: __STAMP__  (check this matches the app header and the APK filename)
+Package: com.davidomke.duocycle
+Status: FIRST PUBLIC RELEASE (v0.3.7), github.com/davidomke/duocycle
+  - SELF-UPDATE IS LIVE: UPDATES card -> "Check for updates" checks
+    GitHub Releases (also a quiet check about once a day on app open).
+    When a newer release exists: Download & install, Android asks you
+    to confirm (once: allow DuoCycle to install updates). The same
+    releases work with Obtainium.
+  - PRIORITY NAMES are yours to choose: CYCLE card -> "Priority names"
+    (comma-separated, one word each) + Save. Any picture whose filename
+    contains one of those names as a word joins the favorites pool and
+    gets extra turns (boost cadence default: every 3rd change). Names
+    start empty on every install — type yours once. Starred pictures
+    (gold star) join the pool too; teal star = priority-name match.
+  - GENERIC DEFAULTS: bundled samples are DuoCycle's own generated art
+    (moonlit hills + aurora lake pairs); fresh-install countdown is
+    "Countdown", 7 days out. Explicit countdown title/target/photo
+    settings from earlier builds are kept; absent ones use generic.
+Everything else retained: Mini + Countdown widgets in sync, Prev/Next
+history (Previous revisits actually-shown pictures), strict double-tap
++ toggle (default OFF phone / ON Duo), interval guards, card UI, icon.
+Installs over the previous build (same signing key); settings, folder
+pick and widgets carry over; NO wallpaper re-apply needed.
+
+Verify this build:
+1. Install over; header reads "Build __STAMP__".
+2. CYCLE card: type your Priority names, Save — toast reports how many
+   filenames match; pool counts and widget star colour update.
+3. UPDATES card: "Check for updates" — with this release being the
+   latest, it should say you're up to date (needs internet).
+4. Quick regression: widget Next/Prev + star, Mini Next/Prev, interval
+   change moves both screens (or phone) and both widgets agree.
+If anything misbehaves, send a Diagnostics screenshot plus:
+    Android/data/com.davidomke.duocycle/files/SEND-ME.log
+
+What it is
+----------
+A Muzei-like live wallpaper purpose-built for dual-screen devices
+(Retroid Pocket Duo, AYN Thor): matched top/bottom wallpaper pairs
+cycle in sync every 1 / 5 / 15 / 30 / 60 minutes. It also works as an
+ordinary single-screen cycler on a phone. Two home-screen widgets:
+  - "DuoCycle Countdown" (about 4x3): countdown over your active
+    wallpaper (or a fixed countdown photo), current pair name,
+    "next change in Xm", star, and Prev/Next pills.
+  - "DuoCycle Mini" (about 4x1): just Prev, the picture name, Next.
+Favorites boost: star pictures you love, and/or set Priority names —
+every Nth change (Off / Every 4th / Every 3rd / Every 2nd) picks from
+that pool instead. Previous walks back through actually-shown pictures
+even under Shuffle. Pairs are files named NN-theme-top-....jpg +
+NN-theme-bottom-....jpg; unpaired images cycle as singles. The folder
+is picked in-app (no storage permission); scan covers the picked folder
+plus one level of subfolders. Two generated sample pairs are bundled so
+it cycles before you pick a folder. Only redraws on pair change; the
+widget repaints about once a minute (inexact, non-wakeup).
+
+Install
+-------
+Install DuoCycle-__STAMP__.apk (tap it; allow install if asked), or add
+github.com/davidomke/duocycle to Obtainium. Upgrading INSTALLS OVER the
+previous build — do not uninstall first, do not clear app data. No
+re-apply needed; the existing widget updates in place. (If a screen
+ever stops following, "Set as live wallpaper" + confirm re-binds both
+displays.)
+Wallpaper pack layout example:
+  Pictures/my-wallpapers/01-moonlit-hills-top-1920x1080.jpg
+  Pictures/my-wallpapers/01-moonlit-hills-bottom-1280x960.jpg
+Don't flatten or rename; -top/-bottom names are how pairs match.
+
+Add the widgets
+---------------
+Long-press an empty home-screen spot -> Widgets -> DuoCycle ->
+"DuoCycle Mini" (about 4x1) or "DuoCycle Countdown" (about 4x3).
+On the Duo, whether the stock launcher / Jump hosts widgets is still
+unproven — if DuoCycle doesn't appear in the widget list there, that's
+the launcher, not a crash; the wallpaper itself is unaffected.
+
+Known unknowns
+--------------
+- Self-update download/install path is untested on hardware until a
+  release newer than the installed build exists (version-compare logic
+  is unit-tested; the installer session flow needs a real update).
+- Whether Jump covers the Android wallpaper entirely, and whether the
+  Duo launcher / Jump hosts home-screen widgets.
+- Widget minute updates are inexact by design (no exact-alarm
+  permission): text can lag a minute or so, and pauses in Doze.
+
+How to revert
+-------------
+Set any other wallpaper, remove the widgets, or uninstall DuoCycle;
+your wallpaper folders are untouched.

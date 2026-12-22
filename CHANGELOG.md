@@ -1,0 +1,68 @@
+# Changelog
+
+## v0.3.7 — 2026-12-22 (first public release)
+
+- First public release on GitHub (github.com/davidomke/duocycle):
+  matched-pair live wallpaper for dual-screen handhelds + phones,
+  Countdown and Mini widgets, Prev/Next history, star favorites with
+  user-editable Priority names and boost cadence, strict double-tap,
+  and self-update from GitHub Releases (Obtainium works too).
+- Priority names start empty — each user types their own.
+- Generic generated sample art and countdown defaults; no personal
+  photos or names bundled.
+
+## v0.3.6 — 2026-12-22 (public-ready)
+
+- **Priority names are user-editable**: CYCLE card field + Save; any
+  filename containing one of your names as a word joins the favorites
+  pool. Names start empty; each user types their own.
+- **Generic defaults**: bundled sample pairs and the countdown default
+  photo are now DuoCycle's own generated art; fresh-install countdown
+  is "Countdown", 7 days out. Existing installs' title/target/photo
+  are untouched.
+- **Self-update from GitHub Releases**: Updates card + quiet daily
+  check, download with progress, system installer hand-off. Also works
+  with Obtainium.
+
+## v0.3.5 — 2026-12-22
+
+- Second, compact **DuoCycle Mini** widget: Prev | picture name | Next
+  in one ~4×1 row. Big widget renamed "DuoCycle Countdown" in the
+  picker. Both widgets stay in sync.
+
+## v0.3.4 — 2026-12-22
+
+- **Favorites boost**: star pictures (widget/app) and auto-favorite by
+  name; every 2nd/3rd/4th change can pick from the favorites pool.
+
+## v0.3.3 — 2026-12-22
+
+- **Previous button** on the widget and in the app, history-based so
+  Shuffle revisits actually-shown pictures in reverse.
+
+## v0.3.2 — 2026-12-20
+
+- Fixed rapid advancing on phones: strict double-tap gesture with a
+  visible toggle (off by default on single-screen phones), interval
+  guards, last-advance reason in Diagnostics.
+
+## v0.3.1 — 2026-12-20
+
+- Widget polish (gradient frame, countdown chip, Next pill) and a new
+  adaptive icon (two screens + cycle arrows).
+
+## v0.3.0 — 2026-12-20
+
+- Card UI redesign: Now Showing thumbnails, chip pickers, collapsed
+  diagnostics.
+
+## v0.2.x — 2026-12-19
+
+- Combined countdown + wallpaper-controls widget; widget photo follows
+  the active wallpaper; multi-display declaration fix so both Duo
+  screens cycle matched pairs.
+
+## v0.1.0 — 2026-12-19
+
+- First build: matched-pair live wallpaper, 1/5/15/30/60-minute cycle,
+  shuffle, dim, double-tap, single-screen phone mode, diagnostics.

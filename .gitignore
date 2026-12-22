@@ -1,0 +1,14 @@
+# Signing material — never commit
+signing/
+*.keystore
+keystore.properties
+
+# Build outputs
+build/
+*.apk
+*.aab
+
+# Local scratch
+__pycache__/
+*.pyc
+.DS_Store

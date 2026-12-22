@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DuoCycle</string>
+    <string name="wallpaper_description">Matched top/bottom wallpaper pairs cycling in sync for dual-screen handhelds; also cycles ordinary wallpapers on a single-screen phone.</string>
+    <string name="widget_description">Countdown photo on top; current wallpaper, star, and Prev/Next buttons below.</string>
+    <string name="widget_mini_description">Just Prev, the current picture name, and Next — one small row.</string>
+</resources>

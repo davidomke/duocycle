@@ -1,0 +1,137 @@
+package com.davidomke.duocycle;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.Shader;
+import android.net.Uri;
+
+import java.io.InputStream;
+
+/** Bitmap decode (downsampled) + center-crop draw + gradient fallback. */
+public final class Img {
+    private Img() {}
+
+    public static Bitmap decode(Context ctx, String uriStr, int targetW, int targetH) {
+        if (uriStr == null) return null;
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            InputStream in1 = open(ctx, uriStr);
+            if (in1 == null) return null;
+            BitmapFactory.decodeStream(in1, null, bounds);
+            in1.close();
+            int sample = 1;
+            while (bounds.outWidth / (sample * 2) >= targetW
+                    && bounds.outHeight / (sample * 2) >= targetH
+                    && sample < 16) {
+                sample *= 2;
+            }
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            InputStream in2 = open(ctx, uriStr);
+            if (in2 == null) return null;
+            Bitmap bmp = BitmapFactory.decodeStream(in2, null, opts);
+            in2.close();
+            return bmp;
+        } catch (Exception e) {
+            Store.log(ctx, "decode failed " + uriStr + ": " + e);
+            return null;
+        }
+    }
+
+    /**
+     * Widget-safe decode: result is at most maxW x maxH in RGB_565, so the
+     * RemoteViews parcel stays well under binder transaction limits even for
+     * tall portrait phone wallpapers. Accepts asset://, content:// and
+     * file:// URIs. Returns null on any failure (caller falls back).
+     */
+    public static Bitmap decodeCapped(Context ctx, String uriStr, int maxW, int maxH) {
+        if (uriStr == null) return null;
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            InputStream in1 = open(ctx, uriStr);
+            if (in1 == null) return null;
+            BitmapFactory.decodeStream(in1, null, bounds);
+            in1.close();
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+            int sample = 1;
+            while ((bounds.outWidth / (sample * 2) >= maxW
+                    || bounds.outHeight / (sample * 2) >= maxH) && sample < 32) {
+                sample *= 2;
+            }
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            opts.inPreferredConfig = Bitmap.Config.RGB_565;
+            InputStream in2 = open(ctx, uriStr);
+            if (in2 == null) return null;
+            Bitmap bmp = BitmapFactory.decodeStream(in2, null, opts);
+            in2.close();
+            if (bmp == null) return null;
+            if (bmp.getWidth() > maxW || bmp.getHeight() > maxH) {
+                float s = Math.min((float) maxW / bmp.getWidth(),
+                        (float) maxH / bmp.getHeight());
+                Bitmap scaled = Bitmap.createScaledBitmap(bmp,
+                        Math.max(1, Math.round(bmp.getWidth() * s)),
+                        Math.max(1, Math.round(bmp.getHeight() * s)), true);
+                if (scaled != bmp) bmp.recycle();
+                bmp = scaled;
+            }
+            return bmp;
+        } catch (Exception e) {
+            Store.log(ctx, "widget decode failed " + uriStr + ": " + e);
+            return null;
+        }
+    }
+
+    private static InputStream open(Context ctx, String uriStr) throws Exception {
+        if (uriStr.startsWith("file://")) {
+            return new java.io.FileInputStream(uriStr.substring("file://".length()));
+        }
+        if (uriStr.startsWith("asset://")) {
+            return ctx.getAssets().open(uriStr.substring("asset://".length()));
+        }
+        return ctx.getContentResolver().openInputStream(Uri.parse(uriStr));
+    }
+
+    /** Center-crop fill draw with optional alpha (0-255) and dim overlay percent. */
+    public static void drawFill(Canvas canvas, Bitmap bmp, int w, int h, int alpha, int dimPercent) {
+        if (bmp == null) return;
+        float scale = Math.max((float) w / bmp.getWidth(), (float) h / bmp.getHeight());
+        int dw = Math.round(bmp.getWidth() * scale);
+        int dh = Math.round(bmp.getHeight() * scale);
+        int left = (w - dw) / 2;
+        int top = (h - dh) / 2;
+        Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
+        p.setAlpha(alpha);
+        canvas.drawBitmap(bmp, null, new Rect(left, top, left + dw, top + dh), p);
+        if (dimPercent > 0) {
+            Paint dim = new Paint();
+            dim.setColor(Color.argb((int) (255 * dimPercent / 100f * alpha / 255f), 0, 0, 0));
+            canvas.drawRect(0, 0, w, h, dim);
+        }
+    }
+
+    public static void drawFallback(Canvas canvas, int w, int h, String role) {
+        Paint grad = new Paint();
+        grad.setShader(new LinearGradient(0, 0, w, h,
+                Color.rgb(0, 105, 110), Color.rgb(74, 20, 140), Shader.TileMode.CLAMP));
+        canvas.drawRect(0, 0, w, h, grad);
+        Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+        text.setColor(Color.WHITE);
+        text.setTextAlign(Paint.Align.CENTER);
+        float size = Math.max(28f, w / 22f);
+        text.setTextSize(size);
+        canvas.drawText("DuoCycle", w / 2f, h / 2f - size, text);
+        text.setTextSize(size * 0.62f);
+        canvas.drawText("Open the DuoCycle app to pick", w / 2f, h / 2f + size * 0.4f, text);
+        canvas.drawText("a wallpaper folder (" + role + " screen)", w / 2f, h / 2f + size * 1.3f, text);
+    }
+}

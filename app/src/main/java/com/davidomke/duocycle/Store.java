@@ -1,0 +1,611 @@
+package com.davidomke.duocycle;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.hardware.display.DisplayManager;
+
+import java.io.File;
+import java.io.FileWriter;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Random;
+import java.util.Set;
+
+/** Shared state + logging. Both wallpaper engines read the same prefs, so pairs advance in sync. */
+public final class Store {
+    public static final String PREFS = "duocycle";
+    public static final int SOURCE_TOP = 0, SOURCE_BOTTOM = 1, SOURCE_ALTERNATE = 2;
+
+    public static final class Entry {
+        public String prefix;      // sort/display key, e.g. 01-moonlit-hills
+        public String topUri;      // content:// or asset:// URI, may be null
+        public String bottomUri;   // may be null
+        public String singleUri;   // unpaired image used on every screen, may be null
+        public boolean isPair() { return singleUri == null; }
+        public String displayName() { return prefix; }
+    }
+
+    private Store() {}
+
+    public static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    // ---------- logging ----------
+    public static File logFile(Context c) {
+        File dir = c.getExternalFilesDir(null);
+        if (dir == null) dir = c.getFilesDir();
+        return new File(dir, "SEND-ME.log");
+    }
+
+    public static synchronized void log(Context c, String msg) {
+        String stamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
+        String line = stamp + " " + msg + "\n";
+        try {
+            File f = logFile(c);
+            if (f.length() > 512 * 1024) { // keep it bounded
+                File old = new File(f.getParentFile(), "SEND-ME.old.log");
+                if (old.exists()) old.delete();
+                f.renameTo(old);
+            }
+            FileWriter w = new FileWriter(f, true);
+            w.write(line);
+            w.close();
+        } catch (Exception ignored) { }
+        android.util.Log.i("DuoCycle", msg);
+    }
+
+    // ---------- entries ----------
+    public static List<Entry> sampleEntries() {
+        List<Entry> out = new ArrayList<>();
+        Entry a = new Entry();
+        a.prefix = "sample-moonlit-hills";
+        a.topUri = "asset://samples/sample-moonlit-hills-top-1920x1080.jpg";
+        a.bottomUri = "asset://samples/sample-moonlit-hills-bottom-1280x960.jpg";
+        out.add(a);
+        Entry b = new Entry();
+        b.prefix = "sample-aurora-lake";
+        b.topUri = "asset://samples/sample-aurora-lake-top-1920x1080.jpg";
+        b.bottomUri = "asset://samples/sample-aurora-lake-bottom-1280x960.jpg";
+        out.add(b);
+        return out;
+    }
+
+    public static void saveEntries(Context c, List<Entry> entries) {
+        StringBuilder sb = new StringBuilder();
+        for (Entry e : entries) {
+            sb.append(nz(e.prefix)).append('\t')
+              .append(nz(e.topUri)).append('\t')
+              .append(nz(e.bottomUri)).append('\t')
+              .append(nz(e.singleUri)).append('\n');
+        }
+        // Indices may shift with a new/rescanned folder, so the Previous
+        // back-stack (stored indices) is no longer trustworthy. Same for
+        // the favorites-boost cadence counter + sequential resume index.
+        // Starred keys are entry prefixes, so stars survive rescans.
+        prefs(c).edit().putString("entries", sb.toString())
+                .remove("historyStack")
+                .remove("advanceCounter")
+                .remove("seqResumeIndex").apply();
+    }
+
+    public static List<Entry> loadEntries(Context c) {
+        String folder = prefs(c).getString("folderUri", "");
+        if (folder == null || folder.isEmpty()) return sampleEntries();
+        String raw = prefs(c).getString("entries", "");
+        List<Entry> out = new ArrayList<>();
+        if (raw != null) {
+            for (String line : raw.split("\n")) {
+                if (line.trim().isEmpty()) continue;
+                String[] p = line.split("\t", -1);
+                if (p.length < 4) continue;
+                Entry e = new Entry();
+                e.prefix = p[0];
+                e.topUri = emptyToNull(p[1]);
+                e.bottomUri = emptyToNull(p[2]);
+                e.singleUri = emptyToNull(p[3]);
+                out.add(e);
+            }
+        }
+        return out;
+    }
+
+    private static String nz(String s) { return s == null ? "" : s.replace('\t', ' ').replace('\n', ' '); }
+    private static String emptyToNull(String s) { return (s == null || s.isEmpty()) ? null : s; }
+
+    // ---------- settings ----------
+    /** Clamped to the chip values {1,5,15,30,60}; corrupt/0 reads as 15. */
+    public static int intervalMin(Context c) {
+        return AdvancePolicy.clampIntervalMin(prefs(c).getInt("intervalMin", 15));
+    }
+    public static long lastAdvanceAt(Context c) { return prefs(c).getLong("lastAdvanceAt", 0L); }
+    public static String lastAdvanceReason(Context c) {
+        String r = prefs(c).getString("lastAdvanceReason", "");
+        return r == null ? "" : r;
+    }
+    public static long lastIntervalAdvanceAt(Context c) {
+        return prefs(c).getLong("lastIntervalAdvanceAt", 0L);
+    }
+    /**
+     * Double-tap-to-advance toggle (v0.3.2). Until the user flips it,
+     * the default is by device class: ON for dual-screen, OFF for a
+     * single-screen phone — some phone launchers deliver
+     * ordinary tap/swipe touch-ups to the wallpaper, which the old loose
+     * double-tap check mistook for advance gestures.
+     */
+    public static boolean doubleTapEnabled(Context c) {
+        SharedPreferences p = prefs(c);
+        if (p.contains("doubleTapAdvance")) return p.getBoolean("doubleTapAdvance", false);
+        return isDualScreen(c);
+    }
+    public static boolean doubleTapExplicit(Context c) {
+        return prefs(c).contains("doubleTapAdvance");
+    }
+    public static void setDoubleTapEnabled(Context c, boolean on) {
+        prefs(c).edit().putBoolean("doubleTapAdvance", on).commit();
+        log(c, "doubleTapAdvance=" + on + " (explicit)");
+    }
+    public static boolean isDualScreen(Context c) {
+        if (engineCount(c) >= 2) return true;
+        try {
+            DisplayManager dm = (DisplayManager) c.getSystemService(Context.DISPLAY_SERVICE);
+            return dm != null && dm.getDisplays().length >= 2;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    // Global double-tap cooldown across engines (single process: the
+    // manifest declares no android:process, so a static is authoritative).
+    private static long lastDoubleTapAdvanceAt = 0L;
+    public static synchronized boolean claimDoubleTapAdvance() {
+        long now = System.currentTimeMillis();
+        if (!AdvancePolicy.doubleTapCooldownElapsed(now, lastDoubleTapAdvanceAt)) return false;
+        lastDoubleTapAdvanceAt = now;
+        return true;
+    }
+
+    // Rejected-gesture logging, capped so normal phone use can't spam the log.
+    private static long lastRejectLogAt = 0L;
+    private static int suppressedRejects = 0;
+    public static synchronized void logRejectedTap(Context c, String reason) {
+        long now = System.currentTimeMillis();
+        if (now - lastRejectLogAt < 10000L) { suppressedRejects++; return; }
+        String extra = suppressedRejects > 0 ? " (+" + suppressedRejects + " suppressed)" : "";
+        suppressedRejects = 0;
+        lastRejectLogAt = now;
+        log(c, "double-tap rejected: " + reason + extra);
+    }
+    public static boolean shuffle(Context c) { return prefs(c).getBoolean("shuffle", false); }
+    public static int dimPercent(Context c) { return prefs(c).getInt("dimPercent", 15); }
+    public static int singleSource(Context c) { return prefs(c).getInt("singleSource", SOURCE_TOP); }
+    public static int currentIndex(Context c) { return prefs(c).getInt("currentIndex", 0); }
+    public static int phase(Context c) { return prefs(c).getInt("phase", 0); }
+    public static long nextChange(Context c) { return prefs(c).getLong("nextChange", 0L); }
+    public static int engineCount(Context c) { return prefs(c).getInt("engineCount", 0); }
+
+    // ---------- public defaults migration (v0.3.6+) ----------
+    /**
+     * One-time defaults seeding. Priority names start empty for every
+     * install (the user types their own in the CYCLE card); explicit
+     * countdown title/target prefs are kept as-is, and absent ones fall
+     * back to the generic defaults lazily. Runs once, guarded by a
+     * flag; explicit user prefs are never overwritten.
+     */
+    public static synchronized void ensurePublicDefaults(Context c) {
+        SharedPreferences p = prefs(c);
+        if (p.getBoolean("publicDefaultsMigrated", false)) return;
+        SharedPreferences.Editor ed = p.edit().putBoolean("publicDefaultsMigrated", true);
+        if (!p.contains("priorityNames")) ed.putString("priorityNames", "");
+        ed.commit();
+        log(c, "public defaults migration done");
+    }
+
+    /** User's priority-names text as stored (seeded by the migration). */
+    public static String priorityNamesText(Context c) {
+        ensurePublicDefaults(c);
+        String s = prefs(c).getString("priorityNames", "");
+        return s == null ? "" : s;
+    }
+    /** Parsed priority keywords used for auto-favorite matching. */
+    public static java.util.List<String> priorityKeywords(Context c) {
+        return FavoritesPolicy.parseKeywords(priorityNamesText(c));
+    }
+    /** Save edited priority names; pool counts + widget star repaint. */
+    public static void setPriorityNames(Context c, String text) {
+        ensurePublicDefaults(c);
+        String clean = FavoritesPolicy.keywordsToText(
+                FavoritesPolicy.parseKeywords(text));
+        prefs(c).edit().putString("priorityNames", clean).commit();
+        log(c, "priority names set: \"" + clean + "\"");
+        WidgetProvider.updateAll(c);
+    }
+
+    // ---------- home-screen widget countdown ----------
+    public static final int PHOTO_ACTIVE = 0, PHOTO_COUNTDOWN = 1;
+    /**
+     * Widget photo source. Default (pref absent, incl. installs migrating
+     * from build 20261219-2006 which had no such pref) is the active
+     * wallpaper; the countdown photo stays available as an option.
+     */
+    public static int widgetPhotoSource(Context c) {
+        return prefs(c).getInt("widgetPhotoSource", PHOTO_ACTIVE);
+    }
+    public static String widgetPhotoSourceName(Context c) {
+        return widgetPhotoSource(c) == PHOTO_COUNTDOWN ? "countdown-photo" : "active-wallpaper";
+    }
+    /**
+     * URI of the background currently on screen, for the widget photo:
+     * dual-screen (2+ engines) -> the pair's top image; single-screen ->
+     * whatever that screen shows (single image, or pair image per the
+     * top/bottom/alternate source picker + phase). Bundled sample pair
+     * before a folder is picked.
+     */
+    public static String widgetActiveUri(Context c) {
+        Entry e = currentEntry(c);
+        if (e == null) return null;
+        return uriForRole(c, e, engineCount(c) >= 2 ? "top" : "single");
+    }
+    public static String widgetTitle(Context c) {
+        ensurePublicDefaults(c);
+        return prefs(c).getString("widgetTitle", Countdown.DEFAULT_TITLE);
+    }
+    public static long widgetTarget(Context c) {
+        ensurePublicDefaults(c);
+        SharedPreferences p = prefs(c);
+        if (!p.contains("widgetTargetMillis")) {
+            // Fresh install / after reset: 7 days out, persisted so it
+            // counts down instead of rolling forward on every read.
+            long target = Countdown.defaultTargetMillis();
+            p.edit().putLong("widgetTargetMillis", target).commit();
+            return target;
+        }
+        return p.getLong("widgetTargetMillis", Countdown.defaultTargetMillis());
+    }
+    /** App-private copy of the user-picked widget photo (survives SAF grant loss). */
+    public static File widgetPhotoFile(Context c) {
+        return new File(c.getFilesDir(), "widget-photo.jpg");
+    }
+
+    // ---------- favorites boost (v0.3.4) ----------
+    /**
+     * Starred entry keys (pair prefix / single filename). Prefixes are
+     * stable across rescans, so stars survive folder re-picks; a star
+     * whose file leaves the folder simply stops matching until it
+     * returns. Always a copy — the set from getStringSet must not be
+     * mutated.
+     */
+    public static Set<String> favoriteKeys(Context c) {
+        Set<String> raw = prefs(c).getStringSet("favoriteKeys", null);
+        return raw == null ? new HashSet<String>() : new HashSet<>(raw);
+    }
+    /** Auto-favorite by priority name (user-editable list). Default ON. */
+    public static boolean autoFavorites(Context c) {
+        return prefs(c).getBoolean("autoFavorites", true);
+    }
+    public static void setAutoFavorites(Context c, boolean on) {
+        prefs(c).edit().putBoolean("autoFavorites", on).commit();
+        log(c, "autoFavorites=" + on);
+        WidgetProvider.updateAll(c); // star colour reflects auto state
+    }
+    /** Boost cadence: 0=off, else every Nth advance. Default every 3rd. */
+    public static int boostEvery(Context c) {
+        return FavoritesPolicy.clampBoostEvery(
+                prefs(c).getInt("boostEvery", FavoritesPolicy.DEFAULT_BOOST_EVERY));
+    }
+    public static void setBoostEvery(Context c, int every) {
+        int e = FavoritesPolicy.clampBoostEvery(every);
+        prefs(c).edit().putInt("boostEvery", e).commit();
+        log(c, "favorites boost=" + FavoritesPolicy.boostLabel(e));
+    }
+    public static boolean isStarred(Context c, Entry e) {
+        return e != null && e.prefix != null && favoriteKeys(c).contains(e.prefix);
+    }
+    public static boolean isAutoFavorite(Context c, Entry e) {
+        return e != null && FavoritesPolicy.isAutoFavorite(e.prefix, priorityKeywords(c));
+    }
+    /** In the boosted pool right now (starred, or auto while auto is on). */
+    public static boolean isBoosted(Context c, Entry e) {
+        return isStarred(c, e) || (autoFavorites(c) && isAutoFavorite(c, e));
+    }
+
+    public static final class FavCounts {
+        public int total, starred, auto, boosted;
+    }
+    /** Counts over the current folder's entries (samples before a pick). */
+    public static FavCounts favCounts(Context c) {
+        List<Entry> entries = loadEntries(c);
+        Set<String> starred = favoriteKeys(c);
+        boolean autoOn = autoFavorites(c);
+        java.util.List<String> keywords = priorityKeywords(c);
+        FavCounts fc = new FavCounts();
+        fc.total = entries.size();
+        for (Entry e : entries) {
+            boolean s = e.prefix != null && starred.contains(e.prefix);
+            boolean a = FavoritesPolicy.isAutoFavorite(e.prefix, keywords);
+            if (s) fc.starred++;
+            if (a) fc.auto++;
+            if (s || (autoOn && a)) fc.boosted++;
+        }
+        return fc;
+    }
+
+    /**
+     * Star/unstar the currently shown entry (widget star / in-app star).
+     * Returns TRUE if now starred, FALSE if unstarred, null if nothing
+     * is showing. Repaints the widget; the app refreshes on its tick.
+     */
+    public static synchronized Boolean toggleFavoriteCurrent(Context c, String source) {
+        Entry cur = currentEntry(c);
+        if (cur == null || cur.prefix == null) {
+            log(c, "favorite toggle (" + source + ") but no current entry");
+            return null;
+        }
+        Set<String> next = FavoritesPolicy.toggleStarred(favoriteKeys(c), cur.prefix);
+        prefs(c).edit().putStringSet("favoriteKeys", next).commit();
+        boolean nowStarred = next.contains(cur.prefix);
+        log(c, "favorite " + (nowStarred ? "starred" : "unstarred")
+                + " (" + source + "): " + cur.prefix
+                + (isAutoFavorite(c, cur) ? " [also auto-favorite by name]" : ""));
+        WidgetProvider.updateAll(c);
+        return nowStarred;
+    }
+
+    public static Entry currentEntry(Context c) {
+        List<Entry> entries = loadEntries(c);
+        if (entries.isEmpty()) return null;
+        int i = currentIndex(c);
+        if (i < 0 || i >= entries.size()) i = 0;
+        return entries.get(i);
+    }
+
+    /** Which image URI an engine role should draw for the current entry. role: top|bottom|single */
+    public static String uriForRole(Context c, Entry e, String role) {
+        if (e == null) return null;
+        if (e.singleUri != null) return e.singleUri;
+        if ("top".equals(role)) return e.topUri != null ? e.topUri : e.bottomUri;
+        if ("bottom".equals(role)) return e.bottomUri != null ? e.bottomUri : e.topUri;
+        // single-screen device showing a pair folder
+        int src = singleSource(c);
+        if (src == SOURCE_BOTTOM) return e.bottomUri != null ? e.bottomUri : e.topUri;
+        if (src == SOURCE_ALTERNATE && phase(c) == 1)
+            return e.bottomUri != null ? e.bottomUri : e.topUri;
+        return e.topUri != null ? e.topUri : e.bottomUri;
+    }
+
+    public static synchronized void ensureSchedule(Context c) {
+        if (nextChange(c) == 0L) {
+            long next = System.currentTimeMillis() + intervalMin(c) * 60000L;
+            prefs(c).edit().putLong("nextChange", next).commit();
+            log(c, "schedule initialized, next change in " + intervalMin(c) + " min");
+        }
+    }
+
+    /** Advance to the next pair/single. Returns new entry display name or null. */
+    public static synchronized String advance(Context c, String reason) {
+        List<Entry> entries = loadEntries(c);
+        if (entries.isEmpty()) {
+            log(c, "advance (" + reason + ") but no entries");
+            return null;
+        }
+        int cur = currentIndex(c);
+        if (cur < 0 || cur >= entries.size()) cur = 0;
+        int phase = phase(c);
+        boolean alternateStep = singleSource(c) == SOURCE_ALTERNATE
+                && engineCount(c) <= 1
+                && entries.get(cur).isPair()
+                && phase == 0;
+        int nextIdx = cur;
+        int nextPhase = 0;
+        // Favorites boost (v0.3.4): every Nth entry-changing advance
+        // picks from the boosted pool (starred + auto-by-name) instead
+        // of the normal next. Alternate phase steps don't count toward
+        // the cadence — they show the same pair's other half. In
+        // shuffle mode non-boosted turns still draw from the full pool
+        // (favorites can appear there too; the boost is extra turns).
+        // In sequential mode a boosted pick is an insert: the sequence
+        // position it interrupted is remembered and the next sequential
+        // advance resumes there. Empty boosted pool = normal advance.
+        boolean boostedPick = false;
+        boolean boostTurnEmptyPool = false;
+        int advanceCounter = prefs(c).getInt("advanceCounter", 0);
+        int seqResume = prefs(c).getInt("seqResumeIndex", -1);
+        boolean clearResume = false;
+        if (alternateStep) {
+            nextPhase = 1; // same pair, show its bottom image this step
+        } else if (entries.size() > 1) {
+            advanceCounter++;
+            int every = boostEvery(c);
+            if (FavoritesPolicy.isBoostedAdvance(advanceCounter, every)) {
+                List<String> keys = new ArrayList<>();
+                for (Entry e : entries) keys.add(e.prefix);
+                int[] pool = FavoritesPolicy.boostedPool(
+                        keys, favoriteKeys(c), autoFavorites(c), priorityKeywords(c));
+                int pick = FavoritesPolicy.pickFromPool(
+                        pool, cur, new Random().nextInt());
+                if (pick >= 0 && pick != cur) {
+                    nextIdx = pick;
+                    boostedPick = true;
+                    if (!shuffle(c)) {
+                        // Resume the sequence after this insert.
+                        seqResume = (cur + 1) % entries.size();
+                    }
+                } else {
+                    // Empty pool (or only the current entry is boosted):
+                    // fall through to the normal advance below.
+                    boostTurnEmptyPool = pool.length == 0;
+                }
+            }
+            if (!boostedPick) {
+                if (shuffle(c)) {
+                    Random r = new Random();
+                    do { nextIdx = r.nextInt(entries.size()); } while (nextIdx == cur);
+                } else if (seqResume >= 0 && seqResume < entries.size()) {
+                    nextIdx = seqResume;
+                    if (nextIdx == cur) nextIdx = (nextIdx + 1) % entries.size();
+                    clearResume = true;
+                } else {
+                    nextIdx = (cur + 1) % entries.size();
+                }
+            }
+        }
+        long now = System.currentTimeMillis();
+        long next = now + intervalMin(c) * 60000L;
+        // commit(), not apply(): index+phase+schedule+last-advance must be
+        // visible to every reader (service tick, widget, activity) at once,
+        // so no caller can act on a stale nextChange and re-advance.
+        SharedPreferences.Editor ed = prefs(c).edit()
+                .putInt("currentIndex", nextIdx)
+                .putInt("phase", nextPhase)
+                .putLong("nextChange", next)
+                .putLong("lastAdvanceAt", now)
+                .putString("lastAdvanceReason", reason);
+        // Previous (v0.3.3): remember what was actually shown before this
+        // advance (interval/manual/double-tap alike), so Previous walks
+        // back through real history — essential under shuffle, where
+        // index-1 was never on screen. Bounded at HISTORY_MAX.
+        if (nextIdx != cur || nextPhase != phase) {
+            ed.putString("historyStack", AdvancePolicy.pushHistory(
+                    prefs(c).getString("historyStack", ""), cur, phase));
+        }
+        if ("interval".equals(reason)) ed.putLong("lastIntervalAdvanceAt", now);
+        if (!alternateStep && entries.size() > 1) {
+            ed.putInt("advanceCounter", advanceCounter);
+            if (boostedPick && !shuffle(c)) {
+                ed.putInt("seqResumeIndex", seqResume);
+            } else if (clearResume) {
+                ed.remove("seqResumeIndex");
+            }
+        }
+        ed.commit();
+        String name = entries.get(nextIdx).displayName();
+        log(c, "advance (" + reason + ") -> [" + nextIdx + "/" + entries.size() + "] "
+                + name + " phase=" + nextPhase + " next in " + intervalMin(c) + " min"
+                + (boostedPick ? " [favorites boost " + FavoritesPolicy.boostLabel(boostEvery(c))
+                        + ", advance #" + advanceCounter + "]" : "")
+                + (boostTurnEmptyPool ? " [boost turn but boosted pool empty — star a "
+                        + "picture or enable auto-favorite names]" : ""));
+        // Keep any home-screen widget in sync no matter who advanced
+        // (interval tick, double-tap, in-app button, widget Next).
+        // Engines redraw via the service's prefs listener + redrawAll callers.
+        WidgetProvider.updateAll(c);
+        return name;
+    }
+
+    /**
+     * Step back to the previously shown pair/single (v0.3.3). Pops the
+     * history back-stack advance() maintains, so under shuffle Previous
+     * returns to what was actually on screen; with empty history it falls
+     * back to the sequential mirror of advance() (index-1 wrap, alternate
+     * phase 1 -> 0 same pair, phase 0 -> previous pair's phase 1).
+     * Previous does not push onto history (repeated taps keep walking
+     * back); the next advance pushes the then-current state again, so
+     * Prev -> Next -> Prev returns here. Under shuffle that Next may pick
+     * a new random entry rather than redoing — by design.
+     * Resets the interval timer like a manual Next. Returns the new entry
+     * display name or null.
+     */
+    public static synchronized String previous(Context c, String reason) {
+        List<Entry> entries = loadEntries(c);
+        if (entries.isEmpty()) {
+            log(c, "previous (" + reason + ") but no entries");
+            return null;
+        }
+        int cur = currentIndex(c);
+        if (cur < 0 || cur >= entries.size()) cur = 0;
+        int phase = phase(c);
+
+        String history = prefs(c).getString("historyStack", "");
+        int targetIdx = -1, targetPhase = 0;
+        String remaining = history == null ? "" : history;
+        while (true) {
+            int[] top = AdvancePolicy.historyTop(remaining);
+            if (top == null) break;
+            remaining = AdvancePolicy.historyAfterPop(remaining);
+            if (top[0] >= entries.size()) continue;      // stale index
+            if (top[0] == cur && top[1] == phase) continue; // already here
+            targetIdx = top[0];
+            targetPhase = top[1];
+            break;
+        }
+        boolean fromHistory = targetIdx >= 0;
+        if (!fromHistory) {
+            boolean alternate = singleSource(c) == SOURCE_ALTERNATE
+                    && engineCount(c) <= 1;
+            int prevIdx = (cur - 1 + entries.size()) % entries.size();
+            int[] t = AdvancePolicy.previousTarget(cur, phase, entries.size(),
+                    alternate, entries.get(cur).isPair(),
+                    entries.get(prevIdx).isPair());
+            targetIdx = t[0];
+            targetPhase = t[1];
+            remaining = "";
+        }
+
+        long now = System.currentTimeMillis();
+        long next = now + intervalMin(c) * 60000L;
+        prefs(c).edit()
+                .putInt("currentIndex", targetIdx)
+                .putInt("phase", targetPhase)
+                .putString("historyStack", remaining)
+                // Stepping back is a user override: drop any pending
+                // sequential-resume from a boosted insert so the next
+                // advance is predictable from what's now showing. The
+                // boost cadence counter is not rewound.
+                .remove("seqResumeIndex")
+                .putLong("nextChange", next)
+                .putLong("lastAdvanceAt", now)
+                .putString("lastAdvanceReason", reason)
+                .commit();
+        String name = entries.get(targetIdx).displayName();
+        log(c, "previous (" + reason + ") -> [" + targetIdx + "/" + entries.size()
+                + "] " + name + " phase=" + targetPhase
+                + (fromHistory ? " (history)" : " (sequential fallback)")
+                + " next in " + intervalMin(c) + " min");
+        WidgetProvider.updateAll(c);
+        return name;
+    }
+
+    /**
+     * If the scheduled time has passed, advance once. Returns true if
+     * advanced. Re-reads nextChange inside the lock (advance() is
+     * synchronized on the same monitor, and commit() makes the new
+     * schedule visible immediately), and the AdvancePolicy guard makes a
+     * second interval advance inside the interval impossible even with a
+     * stale schedule — the v0.3.2 rapid-advance fix.
+     */
+    public static synchronized boolean advanceIfDue(Context c) {
+        long now = System.currentTimeMillis();
+        long next = nextChange(c);
+        if (!AdvancePolicy.isDue(now, next)) return false;
+        if (!AdvancePolicy.intervalAdvanceAllowed(now, lastIntervalAdvanceAt(c), intervalMin(c))) {
+            long reschedule = lastIntervalAdvanceAt(c) + intervalMin(c) * 60000L;
+            prefs(c).edit().putLong("nextChange", reschedule).commit();
+            log(c, "interval advance blocked by guard (last interval advance "
+                    + ((now - lastIntervalAdvanceAt(c)) / 1000) + "s ago, interval "
+                    + intervalMin(c) + " min); rescheduled");
+            return false;
+        }
+        advance(c, "interval");
+        return true;
+    }
+
+    public static void recordEngine(Context c, String record) {
+        SharedPreferences p = prefs(c);
+        String prev = p.getString("enginesSeen", "");
+        String merged = (prev == null || prev.isEmpty()) ? record : prev + "\n" + record;
+        String[] lines = merged.split("\n");
+        if (lines.length > 12) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = lines.length - 12; i < lines.length; i++) {
+                if (sb.length() > 0) sb.append('\n');
+                sb.append(lines[i]);
+            }
+            merged = sb.toString();
+        }
+        p.edit().putString("enginesSeen", merged).apply();
+    }
+}

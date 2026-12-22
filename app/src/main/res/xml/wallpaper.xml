@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- supportsMultipleDisplays (API 30+; ignored harmlessly on older
+     frameworks): without it the framework creates a WallpaperService.Engine
+     only for the primary display, so the Duo's bottom screen keeps its old
+     static wallpaper. With it, Android creates one engine per display. -->
+<wallpaper xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/wallpaper_description"
+    android:settingsActivity="com.davidomke.duocycle.MainActivity"
+    android:supportsMultipleDisplays="true" />
