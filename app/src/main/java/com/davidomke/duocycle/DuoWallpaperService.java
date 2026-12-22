@@ -114,7 +114,12 @@ public class DuoWallpaperService extends WallpaperService {
     static final class Frame {
         Bitmap main;
         Bitmap partner;
+        // Source rects (bitmap coords) when baked-in letterbox bars are
+        // trimmed (v0.3.12); null = whole bitmap.
+        android.graphics.Rect mainSrc;
+        android.graphics.Rect partnerSrc;
         int effectiveFit = PortraitLayout.FIT_CENTER;
+        String info = "";   // one-line draw decision, for log+Diagnostics
         void recycle() {
             if (main != null && !main.isRecycled()) main.recycle();
             if (partner != null && !partner.isRecycled()) partner.recycle();
@@ -143,6 +148,44 @@ public class DuoWallpaperService extends WallpaperService {
             BOUNDS_CACHE.put(uri, b != null ? b : new int[0]);
         }
         return b;
+    }
+
+    // Baked-letterbox cache: uri -> {topPermille,bottomPermille} or
+    // empty array for "checked, none". Bounded like BOUNDS_CACHE.
+    private static final java.util.Map<String, int[]> LETTERBOX_CACHE =
+            new java.util.LinkedHashMap<String, int[]>(128, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(
+                        java.util.Map.Entry<String, int[]> e) {
+                    return size() > 512;
+                }
+            };
+
+    /** Detect baked-in blurred/solid bars on a small decode of uri. */
+    private static int[] cachedLetterbox(Context ctx, String uri) {
+        if (uri == null) return null;
+        synchronized (LETTERBOX_CACHE) {
+            int[] hit = LETTERBOX_CACHE.get(uri);
+            if (hit != null) return hit.length == 2 ? hit : null;
+        }
+        int[] band = null;
+        Bitmap small = Img.decodeCapped(ctx, uri, 192, 512);
+        if (small != null) {
+            int w = small.getWidth(), h = small.getHeight();
+            int[] px = new int[w * h];
+            small.getPixels(px, 0, w, 0, 0, w, h);
+            int[] lum = new int[w * h];
+            for (int i = 0; i < px.length; i++) {
+                int c = px[i];
+                lum[i] = (((c >> 16) & 0xff) * 299 + ((c >> 8) & 0xff) * 587
+                        + (c & 0xff) * 114) / 1000;
+            }
+            band = Letterbox.detectBand(lum, w, h);
+            small.recycle();
+        }
+        synchronized (LETTERBOX_CACHE) {
+            LETTERBOX_CACHE.put(uri, band != null ? band : new int[0]);
+        }
+        return band;
     }
 
     final class DuoEngine extends Engine {
@@ -330,11 +373,13 @@ public class DuoWallpaperService extends WallpaperService {
         void requestDraw(final String reason) {
             if (handler == null) return;
             handler.post(new Runnable() {
-                @Override public void run() { draw(); }
+                @Override public void run() { draw(reason); }
             });
         }
 
-        void draw() {
+        void draw() { draw("draw"); }
+
+        void draw(String reason) {
             if (width <= 0 || height <= 0) return;
             Context ctx = DuoWallpaperService.this;
             Store.Entry entry = Store.currentEntry(ctx);
@@ -350,16 +395,24 @@ public class DuoWallpaperService extends WallpaperService {
                     prevFrame = curFrame;
                     curFrame = next;
                     fadeStart = System.currentTimeMillis();
-                    Store.log(ctx, "draw role=" + role + " entry="
-                            + (entry == null ? "none" : entry.prefix) + " uri=" + uri
-                            + " portraitFit=" + PortraitLayout.fitLabel(fit)
-                            + " effective=" + PortraitLayout.fitLabel(next.effectiveFit));
                 } else {
                     Store.log(ctx, "draw role=" + role + " decode failed, fallback gradient uri=" + uri);
                     if (prevFrame != null) { prevFrame.recycle(); prevFrame = null; }
                     if (curFrame != null) { curFrame.recycle(); curFrame = null; }
                 }
                 curKey = key;
+            }
+            boolean fading = prevFrame != null && curFrame != null
+                    && System.currentTimeMillis() - fadeStart < 600;
+            if (!fading) {
+                String line = "draw[" + reason + "] role=" + role
+                        + " surface=" + width + "x" + height
+                        + " entry=" + (entry == null ? "none" : entry.prefix)
+                        + " fit=" + PortraitLayout.fitLabel(fit)
+                        + " " + (curFrame != null ? curFrame.info
+                                : "effective=fallback-gradient");
+                Store.log(ctx, line);
+                if (!preview) Store.recordLastDraw(ctx, line);
             }
             SurfaceHolder holder = getSurfaceHolder();
             Canvas canvas = null;
@@ -392,54 +445,100 @@ public class DuoWallpaperService extends WallpaperService {
 
         /**
          * Decode the frame for the current entry. Portrait fit applies
-         * only to the single portrait engine showing a photo too wide
-         * to fill it; everything else is the original centre-crop fill.
-         * Panel bitmaps decode downsampled to panel size, so a collage
-         * holds two half-screen bitmaps, not two full-screen ones.
+         * only to the single portrait engine. Two wide-photo shapes:
+         * (a) the file itself is wide/square — leavesVerticalSpace;
+         * (b) the file is a portrait canvas with the wide picture and
+         * blurred bars BAKED IN (v0.3.12) — aspect says "fills the
+         * screen", so without letterbox detection Top/Collage never
+         * engaged and the band+blur showed in every mode. For (b) we
+         * crop to the sharp band and then treat it as the wide photo.
+         * Everything else is the original centre-crop fill.
          */
         private Frame buildFrame(Context ctx, Store.Entry entry, String uri, int fit) {
-            boolean portraitFitApplies = "single".equals(role)
+            Frame f = new Frame();
+            boolean applies = "single".equals(role)
                     && fit != PortraitLayout.FIT_CENTER && height > width;
-            int[] bounds = portraitFitApplies ? cachedBounds(ctx, uri) : null;
+            int[] bounds = cachedBounds(ctx, uri);
+            String imgDesc = bounds != null
+                    ? "image=" + bounds[0] + "x" + bounds[1]
+                      + " aspect=" + String.format(java.util.Locale.US, "%.2f",
+                            (float) bounds[0] / bounds[1])
+                    : "image=unknown";
             boolean wide = bounds != null && PortraitLayout.leavesVerticalSpace(
                     bounds[0], bounds[1], width, height);
-            Frame f = new Frame();
-            if (!wide) {
+            int[] band = null;
+            if (applies && !wide && bounds != null) band = cachedLetterbox(ctx, uri);
+            if (!applies || (!wide && band == null)) {
                 f.main = Img.decode(ctx, uri, width, height);
-                if (f.main == null) return null;
+                if (f.main == null) { f.info = imgDesc + " effective=decode-failed"; return null; }
                 f.effectiveFit = PortraitLayout.FIT_CENTER;
+                f.info = imgDesc + " effective=Center("
+                        + (!applies ? (fit == PortraitLayout.FIT_CENTER
+                                ? "mode Center" : "not single-portrait")
+                            : "portrait fills screen, no baked bars")
+                        + ")";
                 return f;
             }
             int panelH = Math.max(1, height / 2);
             f.main = Img.decode(ctx, uri, width, panelH);
-            if (f.main == null) return null;
+            if (f.main == null) { f.info = imgDesc + " effective=decode-failed"; return null; }
+            String bandDesc = "";
+            if (band != null) {
+                f.mainSrc = srcRect(f.main, band);
+                bandDesc = " bakedBars=trimmed band=" + band[0] / 10 + "-"
+                        + band[1] / 10 + "%";
+                // Band bitmap may be short; decode is by width already,
+                // crop rect carries the geometry.
+            }
             if (fit == PortraitLayout.FIT_COLLAGE) {
-                String partnerUri = findPartnerUri(ctx, entry);
+                String[] partnerInfo = new String[1];
+                String partnerUri = findPartnerUri(ctx, entry, partnerInfo);
                 if (partnerUri != null) {
                     f.partner = Img.decode(ctx, partnerUri, width, panelH);
+                    if (f.partner != null) {
+                        int[] pb = cachedLetterbox(ctx, partnerUri);
+                        if (pb != null) f.partnerSrc = srcRect(f.partner, pb);
+                    }
                 }
                 if (f.partner != null) {
                     f.effectiveFit = PortraitLayout.FIT_COLLAGE;
+                    f.info = imgDesc + bandDesc + " effective=Collage partner="
+                            + partnerInfo[0];
                     return f;
                 }
-                Store.log(ctx, "collage: no suitable partner, falling back to Top");
+                f.effectiveFit = PortraitLayout.FIT_TOP;
+                f.info = imgDesc + bandDesc
+                        + " effective=Top(collage fallback: " + partnerInfo[0] + ")";
+                return f;
             }
             f.effectiveFit = PortraitLayout.FIT_TOP;
+            f.info = imgDesc + bandDesc + " effective=Top";
             return f;
+        }
+
+        private static android.graphics.Rect srcRect(Bitmap bmp, int[] band) {
+            int top = bmp.getHeight() * band[0] / 1000;
+            int bottom = Math.max(top + 1, bmp.getHeight() * band[1] / 1000);
+            return new android.graphics.Rect(0, top, bmp.getWidth(),
+                    Math.min(bottom, bmp.getHeight()));
         }
 
         /**
          * Deterministic collage partner: scan forward from the current
          * entry (wrapping, capped) for the first landscape/square
-         * picture. Prev/Next/history/filename still refer to the
-         * current entry only; the partner is display-only.
+         * picture — including portrait files whose baked-in band is
+         * wide (v0.3.12). Prev/Next/history/filename still refer to
+         * the current entry only; the partner is display-only.
+         * partnerInfo[0] gets the chosen partner or fallback reason.
          */
-        private String findPartnerUri(Context ctx, Store.Entry entry) {
+        private String findPartnerUri(Context ctx, Store.Entry entry,
+                                      String[] partnerInfo) {
             List<Store.Entry> entries = Store.loadEntries(ctx);
             int count = entries.size();
             int cur = Store.currentIndex(ctx);
             if (cur < 0 || cur >= count) cur = 0;
             int scan = PortraitLayout.partnerScanCount(count);
+            int checked = 0;
             for (int offset = 1; offset <= scan; offset++) {
                 int idx = PortraitLayout.partnerIndexAt(cur, offset, count);
                 if (idx < 0) continue;
@@ -448,14 +547,27 @@ public class DuoWallpaperService extends WallpaperService {
                         && cand.prefix.equals(entry.prefix)) continue;
                 String candUri = Store.uriForRole(ctx, cand, "single");
                 int[] b = cachedBounds(ctx, candUri);
+                checked++;
                 if (b != null && PortraitLayout.isSuitablePartner(b[0], b[1])) {
-                    Store.log(ctx, "collage partner=" + cand.prefix
-                            + " (" + b[0] + "x" + b[1] + ") for "
-                            + (entry == null ? "none" : entry.prefix));
+                    partnerInfo[0] = cand.prefix + " (" + b[0] + "x" + b[1] + ")";
+                    return candUri;
+                }
+                if (b != null && cachedLetterbox(ctx, candUri) != null) {
+                    partnerInfo[0] = cand.prefix + " (" + b[0] + "x" + b[1]
+                            + ", baked bars trimmed)";
                     return candUri;
                 }
             }
+            partnerInfo[0] = "no wide/square/baked-band partner in next "
+                    + checked + " of " + count + " entries";
             return null;
+        }
+
+        private static int srcW(Bitmap b, android.graphics.Rect r) {
+            return r != null ? r.width() : b.getWidth();
+        }
+        private static int srcH(Bitmap b, android.graphics.Rect r) {
+            return r != null ? r.height() : b.getHeight();
         }
 
         private void drawFrame(Canvas canvas, Frame f, int alpha, int dim) {
@@ -467,17 +579,20 @@ public class DuoWallpaperService extends WallpaperService {
             if (f.effectiveFit == PortraitLayout.FIT_COLLAGE && f.partner != null) {
                 int dividerH = Math.max(2, width / 180);
                 int[] panels = PortraitLayout.collagePanels(height, dividerH);
-                Img.drawInto(canvas, f.main, PortraitLayout.containRect(
-                        f.main.getWidth(), f.main.getHeight(),
-                        0, 0, width, panels[0]), alpha);
+                Img.drawIntoSrc(canvas, f.main, f.mainSrc,
+                        PortraitLayout.containRect(srcW(f.main, f.mainSrc),
+                                srcH(f.main, f.mainSrc), 0, 0, width, panels[0]),
+                        alpha);
                 Img.drawDivider(canvas, width, panels[1], panels[2], alpha);
                 int bottomY = panels[1] + panels[2];
-                Img.drawInto(canvas, f.partner, PortraitLayout.containRect(
-                        f.partner.getWidth(), f.partner.getHeight(),
-                        0, bottomY, width, height - bottomY), alpha);
+                Img.drawIntoSrc(canvas, f.partner, f.partnerSrc,
+                        PortraitLayout.containRect(srcW(f.partner, f.partnerSrc),
+                                srcH(f.partner, f.partnerSrc),
+                                0, bottomY, width, height - bottomY), alpha);
             } else {
-                Img.drawInto(canvas, f.main, PortraitLayout.topRect(
-                        f.main.getWidth(), f.main.getHeight(), width, height), alpha);
+                Img.drawIntoSrc(canvas, f.main, f.mainSrc,
+                        PortraitLayout.topRect(srcW(f.main, f.mainSrc),
+                                srcH(f.main, f.mainSrc), width, height), alpha);
             }
             Img.drawDim(canvas, width, height, alpha, dim);
         }

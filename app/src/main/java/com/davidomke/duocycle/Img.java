@@ -154,6 +154,15 @@ public final class Img {
         canvas.drawBitmap(bmp, null, new Rect(r[0], r[1], r[2], r[3]), p);
     }
 
+    /** Draw a source rect of a bitmap (baked-bar crop) into a dest rect. */
+    public static void drawIntoSrc(Canvas canvas, Bitmap bmp, Rect src,
+                                   int[] r, int alpha) {
+        if (bmp == null || r == null) return;
+        Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
+        p.setAlpha(alpha);
+        canvas.drawBitmap(bmp, src, new Rect(r[0], r[1], r[2], r[3]), p);
+    }
+
     /** Thin divider line between collage panels. */
     public static void drawDivider(Canvas canvas, int w, int y, int divH, int alpha) {
         if (divH <= 0) return;

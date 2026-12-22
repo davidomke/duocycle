@@ -278,6 +278,13 @@ public final class Store {
     public static int phase(Context c) { return prefs(c).getInt("phase", 0); }
     public static long nextChange(Context c) { return prefs(c).getLong("nextChange", 0L); }
     public static int engineCount(Context c) { return prefs(c).getInt("engineCount", 0); }
+    /** Last wallpaper draw decision (v0.3.12), for Diagnostics. */
+    public static void recordLastDraw(Context c, String line) {
+        prefs(c).edit().putString("lastDraw", line).apply();
+    }
+    public static String lastDraw(Context c) {
+        return prefs(c).getString("lastDraw", "");
+    }
 
     // ---------- public defaults migration (v0.3.6+) ----------
     /**

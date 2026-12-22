@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.3.12 — 2026-12-22
+
+- Baked-in letterbox bars trimmed for Portrait fit: many downloaded
+  wallpapers are a wide picture pasted into a tall canvas with
+  blurred bars baked into the file. That file is portrait, so
+  Top/Collage never engaged and the band + blurred fill showed in
+  every mode. DuoCycle now detects the sharp band between
+  low-detail bars (both bars substantial, band wide) and trims to
+  it before Top/Collage layout; collage partners with baked bars
+  count as suitable too. True portrait photos and Center mode are
+  untouched.
+- Diagnostics shows the last draw decision (mode, surface, image
+  aspect, effective fit, partner/fallback reason); every draw logs
+  the same line to SEND-ME.log.
+
 ## v0.3.11 — 2026-12-22
 
 - Portrait fit (single-screen phones): new Center / Top / Collage

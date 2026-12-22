@@ -611,8 +611,10 @@ public class MainActivity extends Activity {
         single.addView(text("When a wide photo doesn't fill a tall phone screen: "
                 + "Center crops it to fill (the original look), Top shows the whole "
                 + "photo up high with gradient below, and Collage pairs it with the "
-                + "next wide or square picture in your folder, stacked. Photos that "
-                + "already fill the screen are untouched either way.",
+                + "next wide or square picture in your folder, stacked. Pictures "
+                + "with blurred bars baked into the file are trimmed to the sharp "
+                + "band first. True portrait photos that already fill the screen "
+                + "are untouched either way.",
                 14.5f, MUTED, false));
         addSpace(single, 6);
         fitRow = chipRow();
@@ -1097,6 +1099,10 @@ public class MainActivity extends Activity {
         sb.append("Interval: every ").append(Store.intervalMin(this)).append(" min\n");
         sb.append("Portrait fit (single screen): ")
           .append(PortraitLayout.fitLabel(Store.portraitFit(this))).append("\n");
+        String lastDraw = Store.lastDraw(this);
+        sb.append("Last draw: ")
+          .append(lastDraw == null || lastDraw.isEmpty()
+                  ? "(none yet)" : lastDraw).append("\n");
         Store.FavCounts fc = Store.favCounts(this);
         sb.append("Favorites boost: ").append(FavoritesPolicy.boostLabel(Store.boostEvery(this)))
           .append("  •  pool ").append(fc.boosted).append(" of ").append(fc.total)

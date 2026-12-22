@@ -1,7 +1,17 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: v0.3.11, github.com/davidomke/duocycle
+Status: v0.3.12, github.com/davidomke/duocycle
+  - BAKED-IN BARS TRIMMED (v0.3.12): many downloaded wallpapers are a
+    wide picture pasted into a tall canvas with blurred bars baked
+    into the file. That file IS portrait, so Portrait fit Top/Collage
+    never engaged and the band + blurred fill showed in every mode.
+    DuoCycle now detects the sharp band between low-detail bars and
+    trims to it before Top/Collage layout (collage partners with
+    baked bars count too). True portrait photos are untouched;
+    Center mode keeps the original look exactly. Diagnostics shows
+    the last draw decision (mode, surface, image aspect, effective
+    fit, partner/fallback), and every draw logs it to SEND-ME.log.
   - PORTRAIT FIT (v0.3.11, single-screen phones): new setting in the
     SINGLE SCREEN card for wide photos that don't fill a tall screen.
     Center = original centre-crop fill (default, nothing changes until
@@ -61,7 +71,10 @@ Verify this build:
    shows whole in the top half with another wide/square picture below
    it; Next/Prev still step one picture at a time and the widget name
    is the top picture. Tap Top: whole photo up high, gradient below.
-   A tall/portrait photo fills the screen in all three modes.
+   A tall/portrait photo fills the screen in all three modes. A wide
+   picture with blurred bars baked into the file is trimmed to the
+   sharp band in Top/Collage (v0.3.12) — Diagnostics "Last draw"
+   shows effective=Top/Collage with bakedBars=trimmed.
 3. UPDATES card: "Check for updates" — with this release being the
    latest, it should say you're up to date (needs internet).
 4. Quick regression: widget Next/Prev + star, Mini Next/Prev, interval
