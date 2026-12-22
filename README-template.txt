@@ -1,7 +1,14 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: v0.3.13, github.com/davidomke/duocycle
+Status: v0.3.14, github.com/davidomke/duocycle
+  - LAUNCH FIX (v0.3.14): v0.3.12/13 shipped broken — a compile
+    error was swallowed by the build script and the APK contained
+    only part of the app, so it crashed / would not launch. Fixed
+    at the source, and the build now fails loudly if compilation
+    fails or any required class is missing from the APK. Settings,
+    folder, stars and cycle position are untouched by the bad
+    builds; install this over them, no uninstall, no re-apply.
   - BAKED-IN BARS TRIMMED (v0.3.12): many downloaded wallpapers are a
     wide picture pasted into a tall canvas with blurred bars baked
     into the file. That file IS portrait, so Portrait fit Top/Collage

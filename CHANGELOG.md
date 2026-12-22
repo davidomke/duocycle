@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.3.14 — 2026-12-22
+
+- LAUNCH FIX. v0.3.12/13 were broken builds: three helper methods
+  were declared `static` inside the non-static wallpaper engine
+  inner class, which javac rejects at Java 8 source level, and the
+  build script piped javac through grep with `|| true`, swallowing
+  the failure. The shipped APKs contained only 10 of 86 classes —
+  no MainActivity, no wallpaper service — so v0.3.12 crashed and
+  v0.3.13 would not launch. The helpers are instance methods now;
+  the build fails loudly on any compile error, asserts >=40
+  compiled classes, and asserts MainActivity/DuoCycleApp/service/
+  widgets are present in the APK dex before signing off.
+- MainActivity launch hardening: defaults/schedule/refresh/
+  backfill/update-check are each guarded so a diagnostics or
+  refresh failure logs instead of blocking launch.
+
 ## v0.3.13 — 2026-12-22
 
 - Crash hardening after a v0.3.12 crash on install: letterbox

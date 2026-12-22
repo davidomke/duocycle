@@ -13,7 +13,7 @@ AJAR="$SDK/platforms/android-35/android.jar"
 APP=app/src/main
 B=build
 STAMP="$(TZ=America/Detroit date +%Y%m%d-%H%M)"
-VERSION="0.3.13"
+VERSION="0.3.14"
 VERSION_NAME="$VERSION-$STAMP"
 VERSION_CODE="$(TZ=America/Detroit date +%s)"
 VERSION_CODE=$((VERSION_CODE / 60))   # epoch minutes, monotonic
@@ -124,7 +124,17 @@ echo "== aapt2 compile/link (minSdk 29: SAF persistable grants + modern wallpape
 
 echo "== javac =="
 find "$APP/java" "$B/gen" -name "*.java" > "$B/sources.txt"
-javac -encoding UTF-8 -source 8 -target 8 -cp "$AJAR" -d "$B/classes" @"$B/sources.txt" 2>&1 | grep -v "bootstrap class path" || true
+# v0.3.14: NEVER swallow javac failure. v0.3.12/13 shipped a partial
+# dex (10 classes, no MainActivity/service) because this line piped
+# through grep with || true; the app crashed / would not launch.
+javac -encoding UTF-8 -source 8 -target 8 -Xlint:-options -cp "$AJAR" -d "$B/classes" @"$B/sources.txt"
+CLASS_COUNT="$(find "$B/classes" -name '*.class' | wc -l)"
+echo "compiled classes: $CLASS_COUNT"
+[ "$CLASS_COUNT" -ge 40 ] || { echo "FATAL: only $CLASS_COUNT classes compiled" >&2; exit 1; }
+for cls in MainActivity DuoCycleApp DuoWallpaperService WidgetProvider MiniWidgetProvider; do
+  [ -f "$B/classes/com/davidomke/duocycle/$cls.class" ] || {
+    echo "FATAL: $cls.class missing from compile output" >&2; exit 1; }
+done
 
 echo "== d8 =="
 (cd "$B/classes" && "$JAVA_HOME/bin/jar" cf ../classes.jar .)
@@ -159,6 +169,17 @@ WP_XML="$("$BT/aapt2" dump xmltree "$APK_OUT" --file res/xml/wallpaper.xml)"
 echo "$WP_XML"
 echo "$WP_XML" | grep -qi "supportsMultipleDisplays" || {
   echo "FATAL: supportsMultipleDisplays missing from APK wallpaper.xml" >&2; exit 1; }
+echo "-- dex required-class check (v0.3.14) --"
+DEX_TMP="$(mktemp -d)"
+unzip -q -o "$APK_OUT" classes.dex -d "$DEX_TMP"
+DEX_CLASSES="$("$BT/dexdump" "$DEX_TMP/classes.dex" 2>/dev/null | grep 'Class descriptor' || true)"
+echo "$DEX_CLASSES" | wc -l
+for cls in MainActivity DuoCycleApp DuoWallpaperService WidgetProvider MiniWidgetProvider; do
+  echo "$DEX_CLASSES" | grep -q "Lcom/davidomke/duocycle/$cls;" || {
+    echo "FATAL: $cls missing from APK dex" >&2; exit 1; }
+done
+rm -rf "$DEX_TMP"
+echo "dex contains MainActivity/DuoCycleApp/service/widgets OK"
 echo "-- apk contents --"
 unzip -l "$APK_OUT"
 sed "s/__STAMP__/$STAMP/g" README-template.txt > "$README_OUT"

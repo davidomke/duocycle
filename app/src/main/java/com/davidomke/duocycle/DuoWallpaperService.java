@@ -545,7 +545,7 @@ public class DuoWallpaperService extends WallpaperService {
             return f;
         }
 
-        private static android.graphics.Rect srcRect(Bitmap bmp, int[] band) {
+        private android.graphics.Rect srcRect(Bitmap bmp, int[] band) {
             if (bmp == null || band == null || band.length != 2) return null;
             int h = bmp.getHeight(), w = bmp.getWidth();
             if (w <= 0 || h <= 0) return null;
@@ -594,10 +594,10 @@ public class DuoWallpaperService extends WallpaperService {
             return null;
         }
 
-        private static int srcW(Bitmap b, android.graphics.Rect r) {
+        private int srcW(Bitmap b, android.graphics.Rect r) {
             return r != null ? r.width() : b.getWidth();
         }
-        private static int srcH(Bitmap b, android.graphics.Rect r) {
+        private int srcH(Bitmap b, android.graphics.Rect r) {
             return r != null ? r.height() : b.getHeight();
         }
 

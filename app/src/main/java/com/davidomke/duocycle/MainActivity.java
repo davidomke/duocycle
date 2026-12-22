@@ -114,12 +114,20 @@ public class MainActivity extends Activity {
         super.onCreate(saved);
         density = getResources().getDisplayMetrics().density;
         Store.log(this, "activity onCreate build=" + BuildInfo.STAMP);
-        Store.ensurePublicDefaults(this);
-        Store.ensureSchedule(this);
+        // v0.3.14: nothing but buildUi may block launch. Defaults,
+        // schedule, refresh, backfill and update check are each
+        // guarded; a failure logs and the UI still opens.
+        try { Store.ensurePublicDefaults(this); }
+        catch (Throwable t) { Store.log(this, "ensurePublicDefaults failed: " + t); }
+        try { Store.ensureSchedule(this); }
+        catch (Throwable t) { Store.log(this, "ensureSchedule failed: " + t); }
         buildUi();
-        refreshAll();
-        maybeBackfillMatchKeys();
-        UpdateChecker.maybeAutoCheck(this);
+        try { refreshAll(); }
+        catch (Throwable t) { Store.log(this, "refreshAll failed: " + t); }
+        try { maybeBackfillMatchKeys(); }
+        catch (Throwable t) { Store.log(this, "backfill failed: " + t); }
+        try { UpdateChecker.maybeAutoCheck(this); }
+        catch (Throwable t) { Store.log(this, "update check failed: " + t); }
     }
 
     @Override protected void onResume() {
@@ -750,11 +758,13 @@ public class MainActivity extends Activity {
 
     // ---------------- refresh ----------------
     private void refreshAll() {
-        refreshChips();
-        refreshStatus();
-        refreshWidgetSection();
-        refreshDiagnostics();
-        refreshWarning();
+        // Each section guarded: diagnostics (or any section) failing
+        // must never take the whole screen down with it.
+        try { refreshChips(); } catch (Throwable t) { Store.log(this, "refreshChips failed: " + t); }
+        try { refreshStatus(); } catch (Throwable t) { Store.log(this, "refreshStatus failed: " + t); }
+        try { refreshWidgetSection(); } catch (Throwable t) { Store.log(this, "refreshWidgetSection failed: " + t); }
+        try { refreshDiagnostics(); } catch (Throwable t) { Store.log(this, "refreshDiagnostics failed: " + t); }
+        try { refreshWarning(); } catch (Throwable t) { Store.log(this, "refreshWarning failed: " + t); }
     }
 
     /** Once a second while visible: countdown, warning, pair-change pickup. */
