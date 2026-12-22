@@ -20,6 +20,35 @@ package com.davidomke.duocycle;
 public final class PortraitLayout {
     public static final int FIT_CENTER = 0, FIT_TOP = 1, FIT_COLLAGE = 2;
 
+    /** Smart zoom (v0.3.19): when containing a photo in its panel
+     *  would leave at most this fraction of the panel spare (total,
+     *  both bars / both side gaps), centre-crop fill the panel
+     *  instead — a slight zoom with minimal crop beats small
+     *  blurred/gradient bars. Larger spare keeps contain layout. */
+    public static final float SMART_ZOOM_MAX_SPARE = 0.18f;
+
+    /** Fraction of the panel left spare by contain-fitting the
+     *  image (0 = exact fit). -1 on invalid dims. */
+    public static float containSpareFraction(int imgW, int imgH,
+                                             int panelW, int panelH) {
+        if (imgW <= 0 || imgH <= 0 || panelW <= 0 || panelH <= 0) return -1f;
+        float imgAspect = (float) imgW / imgH;
+        float panelAspect = (float) panelW / panelH;
+        if (imgAspect >= panelAspect) {
+            // Fit by width: spare is vertical.
+            return 1f - panelAspect / imgAspect;
+        }
+        // Fit by height: spare is horizontal.
+        return 1f - imgAspect / panelAspect;
+    }
+
+    /** True when contain spare is small enough to zoom-crop away. */
+    public static boolean smartZoom(int imgW, int imgH,
+                                    int panelW, int panelH) {
+        float spare = containSpareFraction(imgW, imgH, panelW, panelH);
+        return spare > 0.001f && spare <= SMART_ZOOM_MAX_SPARE;
+    }
+
     /** A collage partner must be at least this wide relative to its
      *  height (square-ish or landscape) to panel well in a half screen. */
     public static final float PARTNER_MIN_ASPECT = 0.85f;

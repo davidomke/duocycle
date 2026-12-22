@@ -190,6 +190,34 @@ public final class Img {
         canvas.drawBitmap(bmp, use, new Rect(r[0], r[1], r[2], r[3]), p);
     }
 
+    /** Centre-crop (cover) a source rect into a panel rect, clipped
+     *  to the panel so overflow never paints over the divider or the
+     *  other collage panel. Smart zoom (v0.3.19) draws this way. */
+    public static void drawCoverIntoSrc(Canvas canvas, Bitmap bmp, Rect src,
+                                        int[] panel, int alpha) {
+        if (bmp == null || panel == null || bmp.isRecycled()) return;
+        Rect use = src;
+        if (use != null && (use.left < 0 || use.top < 0
+                || use.right > bmp.getWidth() || use.bottom > bmp.getHeight()
+                || use.width() <= 0 || use.height() <= 0)) {
+            use = null;
+        }
+        int sw = use != null ? use.width() : bmp.getWidth();
+        int sh = use != null ? use.height() : bmp.getHeight();
+        int pw = panel[2] - panel[0], ph = panel[3] - panel[1];
+        if (sw <= 0 || sh <= 0 || pw <= 0 || ph <= 0) return;
+        float scale = Math.max((float) pw / sw, (float) ph / sh);
+        int dw = Math.round(sw * scale), dh = Math.round(sh * scale);
+        int left = panel[0] + (pw - dw) / 2;
+        int top = panel[1] + (ph - dh) / 2;
+        Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
+        p.setAlpha(alpha);
+        int save = canvas.save();
+        canvas.clipRect(panel[0], panel[1], panel[2], panel[3]);
+        canvas.drawBitmap(bmp, use, new Rect(left, top, left + dw, top + dh), p);
+        canvas.restoreToCount(save);
+    }
+
     /** Thin divider line between collage panels. */
     public static void drawDivider(Canvas canvas, int w, int y, int divH, int alpha) {
         if (divH <= 0) return;

@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.3.19 — 2026-12-22
+
+- Smart zoom: a picture that nearly fills the portrait screen
+  (or its collage half) no longer shows small bars. When
+  contain-fitting would leave 18% or less of the panel spare,
+  DuoCycle zooms in slightly and centre-crops to fill the panel
+  (clipped, so collage overflow never crosses the divider).
+  Larger spare keeps the Top/Collage gradient layout exactly.
+- Small baked-in blurred bars are now detected too (each bar
+  >=3%, total <=22%, stricter detail ratio) — a near-full
+  picture pasted into a tall canvas, e.g. a Mario pattern with
+  ~8% + ~5% blurred bars, previously filled the screen
+  bars-and-all because each bar was under the old 10% floor.
+  The trimmed band then smart-zooms to fill. Diagnostics
+  "Last draw" notes effective=smartZoom with the spare percent.
+
 ## v0.3.18 — 2026-12-22
 
 - Favorites manager: CYCLE card "View favorites (N)" opens the

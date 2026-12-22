@@ -56,13 +56,15 @@ public class LetterboxTest {
         ok(Letterbox.detectBand(canvas(192, 416, -1, -1, 5), 192, 416) == null,
                 "all-soft image untouched");
 
-        // Tiny bars (<10% each) are not letterbox.
-        ok(Letterbox.detectBand(canvas(192, 416, 20, 396, 6), 192, 416) == null,
-                "tiny bars untouched");
+        // Small baked bars (v0.3.19, Mario pattern ~8% + ~5%):
+        // detected so the band can smart-zoom to fill the screen.
+        int[] small = Letterbox.detectBand(canvas(192, 416, 33, 395, 6), 192, 416);
+        ok(small != null, "small baked bars detected");
+        ok(Math.abs(small[0] - 79) <= 25, "small band top ~79, got " + small[0]);
 
-        // Band too tall (portrait subject between small-ish bars).
-        ok(Letterbox.detectBand(canvas(192, 416, 46, 370, 7), 192, 416) == null,
-                "tall band untouched");
+        // Bars under 3% each: still not letterbox.
+        ok(Letterbox.detectBand(canvas(192, 416, 8, 408, 7), 192, 416) == null,
+                "sub-3% bars untouched");
 
         ok(Letterbox.detectBand(null, 192, 416) == null, "null safe");
         ok(Letterbox.detectBand(new int[10], 192, 416) == null, "short array safe");

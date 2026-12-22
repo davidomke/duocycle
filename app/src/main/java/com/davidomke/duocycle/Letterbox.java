@@ -26,6 +26,15 @@ public final class Letterbox {
     static final float MIN_BAR_FRAC = 0.10f;
     /** Band must be at most this fraction of image height. */
     static final float MAX_BAND_FRAC = 0.72f;
+    /** Small-bars case (v0.3.19): a near-full picture with small
+     *  baked blurred bars (Mario pattern screenshot, ~8% + ~5%).
+     *  Each bar at least this, total bars at most SMALL_MAX_TOTAL,
+     *  and a stricter detail ratio, since a true portrait photo's
+     *  soft sky/foreground must not be trimmed on weaker evidence.
+     *  The trimmed band then smart-zooms to fill the screen. */
+    static final float SMALL_MIN_BAR_FRAC = 0.03f;
+    static final float SMALL_MAX_TOTAL_FRAC = 0.22f;
+    static final float SMALL_BAR_DETAIL_RATIO = 0.25f;
     /** Bar mean detail must be below this fraction of band mean. */
     static final float BAR_DETAIL_RATIO = 0.35f;
     /** Band (width / band height) must be at least this wide. */
@@ -78,13 +87,21 @@ public final class Letterbox {
         if (bestTop < 0) return null;
         int bandH = bestBottom - bestTop + 1;
         int topBar = bestTop, bottomBar = h - 1 - bestBottom;
-        if (topBar < h * MIN_BAR_FRAC || bottomBar < h * MIN_BAR_FRAC) return null;
-        if (bandH > h * MAX_BAND_FRAC) return null;
-        if ((float) w / bandH < MIN_BAND_ASPECT) return null;
+        boolean bigBars = topBar >= h * MIN_BAR_FRAC
+                && bottomBar >= h * MIN_BAR_FRAC
+                && bandH <= h * MAX_BAND_FRAC;
+        boolean smallBars = topBar >= h * SMALL_MIN_BAR_FRAC
+                && bottomBar >= h * SMALL_MIN_BAR_FRAC
+                && (topBar + bottomBar) <= h * SMALL_MAX_TOTAL_FRAC
+                && bandH > h * MAX_BAND_FRAC;
+        if (!bigBars && !smallBars) return null;
+        if (bigBars && (float) w / bandH < MIN_BAND_ASPECT) return null;
         float bandMean = mean(sm, bestTop, bestBottom);
         if (bandMean < 2.0f) return null;
-        if (mean(sm, 0, bestTop - 1) > bandMean * BAR_DETAIL_RATIO) return null;
-        if (mean(sm, bestBottom + 1, h - 1) > bandMean * BAR_DETAIL_RATIO) return null;
+        float ratio = smallBars && !bigBars
+                ? SMALL_BAR_DETAIL_RATIO : BAR_DETAIL_RATIO;
+        if (mean(sm, 0, bestTop - 1) > bandMean * ratio) return null;
+        if (mean(sm, bestBottom + 1, h - 1) > bandMean * ratio) return null;
         return new int[]{bestTop * 1000 / h, (bestBottom + 1) * 1000 / h};
     }
 

@@ -119,6 +119,7 @@ public class DuoWallpaperService extends WallpaperService {
         android.graphics.Rect mainSrc;
         android.graphics.Rect partnerSrc;
         int effectiveFit = PortraitLayout.FIT_CENTER;
+        boolean smartZoom;   // v0.3.19: near-full photo zoom-cropped to fill
         String info = "";   // one-line draw decision, for log+Diagnostics
         void recycle() {
             if (main != null && !main.isRecycled()) main.recycle();
@@ -577,6 +578,29 @@ public class DuoWallpaperService extends WallpaperService {
                         + ")";
                 return f;
             }
+            // Smart zoom (v0.3.19): a photo (or trimmed baked band)
+            // that nearly fills the portrait screen — contain spare
+            // <=18% — zoom-crops to fill it instead of showing small
+            // bars / engaging Top/Collage for a sliver of gradient.
+            int effW = bounds[0];
+            int effH = band != null
+                    ? Math.max(1, bounds[1] * (band[1] - band[0]) / 1000)
+                    : bounds[1];
+            float spare = PortraitLayout.containSpareFraction(
+                    effW, effH, width, height);
+            if (PortraitLayout.smartZoom(effW, effH, width, height)) {
+                f.main = Img.decode(ctx, uri, width, height);
+                if (f.main == null) { f.info = imgDesc + " effective=decode-failed"; return null; }
+                if (band != null) f.mainSrc = srcRect(f.main, band);
+                f.effectiveFit = PortraitLayout.FIT_CENTER;
+                f.smartZoom = true;
+                f.info = imgDesc
+                        + (band != null ? " bakedBars=trimmed band=" + band[0] / 10
+                                + "-" + band[1] / 10 + "%" : "")
+                        + " effective=smartZoom spare="
+                        + Math.round(spare * 100) + "%";
+                return f;
+            }
             int panelH = Math.max(1, height / 2);
             f.main = Img.decode(ctx, uri, width, panelH);
             if (f.main == null) { f.info = imgDesc + " effective=decode-failed"; return null; }
@@ -799,7 +823,29 @@ public class DuoWallpaperService extends WallpaperService {
             return r != null ? r.height() : b.getHeight();
         }
 
+        private void drawPanel(Canvas canvas, Bitmap bmp,
+                               android.graphics.Rect src, int[] panel, int alpha) {
+            // Panel smart zoom: small contain spare in a collage half
+            // zoom-crops to fill the panel instead of gradient slivers.
+            if (PortraitLayout.smartZoom(srcW(bmp, src), srcH(bmp, src),
+                    panel[2] - panel[0], panel[3] - panel[1])) {
+                Img.drawCoverIntoSrc(canvas, bmp, src, panel, alpha);
+            } else {
+                Img.drawIntoSrc(canvas, bmp, src,
+                        PortraitLayout.containRect(srcW(bmp, src),
+                                srcH(bmp, src), panel[0], panel[1],
+                                panel[2] - panel[0], panel[3] - panel[1]),
+                        alpha);
+            }
+        }
+
         private void drawFrame(Canvas canvas, Frame f, int alpha, int dim) {
+            if (f.smartZoom && f.main != null) {
+                Img.drawCoverIntoSrc(canvas, f.main, f.mainSrc,
+                        new int[]{0, 0, width, height}, alpha);
+                Img.drawDim(canvas, width, height, alpha, dim);
+                return;
+            }
             if (f.effectiveFit == PortraitLayout.FIT_CENTER || f.main == null) {
                 Img.drawFill(canvas, f.main, width, height, alpha, dim);
                 return;
@@ -808,16 +854,12 @@ public class DuoWallpaperService extends WallpaperService {
             if (f.effectiveFit == PortraitLayout.FIT_COLLAGE && f.partner != null) {
                 int dividerH = Math.max(2, width / 180);
                 int[] panels = PortraitLayout.collagePanels(height, dividerH);
-                Img.drawIntoSrc(canvas, f.main, f.mainSrc,
-                        PortraitLayout.containRect(srcW(f.main, f.mainSrc),
-                                srcH(f.main, f.mainSrc), 0, 0, width, panels[0]),
-                        alpha);
+                drawPanel(canvas, f.main, f.mainSrc,
+                        new int[]{0, 0, width, panels[0]}, alpha);
                 Img.drawDivider(canvas, width, panels[1], panels[2], alpha);
                 int bottomY = panels[1] + panels[2];
-                Img.drawIntoSrc(canvas, f.partner, f.partnerSrc,
-                        PortraitLayout.containRect(srcW(f.partner, f.partnerSrc),
-                                srcH(f.partner, f.partnerSrc),
-                                0, bottomY, width, height - bottomY), alpha);
+                drawPanel(canvas, f.partner, f.partnerSrc,
+                        new int[]{0, bottomY, width, height}, alpha);
             } else {
                 Img.drawIntoSrc(canvas, f.main, f.mainSrc,
                         PortraitLayout.topRect(srcW(f.main, f.mainSrc),

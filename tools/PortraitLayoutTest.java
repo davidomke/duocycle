@@ -88,6 +88,31 @@ public class PortraitLayoutTest {
         ok(PortraitLayout.partnerScanCount(10) == 9, "small folder scans all");
         ok(PortraitLayout.partnerScanCount(1) == 0, "one entry scans none");
 
+        // Smart zoom (v0.3.19): small contain spare zoom-crops.
+        // Mario-pattern shape: trimmed band aspect ~0.50 on a
+        // 1080x2400 (0.45) screen -> ~10% spare -> zoom.
+        ok(PortraitLayout.smartZoom(1080, 2160, 1080, 2400),
+                "near-full band smart-zooms");
+        // Boundary: exactly 18% spare zooms, 19% does not.
+        // imgAspect = panelAspect/(1-spare); panel 1000x2000 (0.5).
+        ok(PortraitLayout.smartZoom(1000, 1640, 1000, 2000),
+                "18% spare boundary zooms");
+        ok(!PortraitLayout.smartZoom(1000, 1620, 1000, 2000),
+                "19% spare keeps contain");
+        // Wide photo in collage half: big spare, no zoom.
+        ok(!PortraitLayout.smartZoom(1920, 1080, 1080, 1200),
+                "wide photo in half panel no zoom");
+        // Square in half panel: spare 1-0.9=10% -> zoom.
+        ok(PortraitLayout.smartZoom(1000, 1000, 1080, 1200),
+                "square in half panel zooms");
+        // Exact fit / invalid: no zoom.
+        ok(!PortraitLayout.smartZoom(1080, 2400, 1080, 2400),
+                "exact fit no zoom");
+        ok(!PortraitLayout.smartZoom(0, 0, 1080, 2400), "invalid no zoom");
+        ok(Math.abs(PortraitLayout.containSpareFraction(
+                1080, 2160, 1080, 2400) - 0.10f) < 0.01f,
+                "spare fraction ~10%");
+
         System.out.println("PortraitLayoutTest OK (" + checks + " checks)");
     }
 }

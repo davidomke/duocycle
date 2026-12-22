@@ -1,7 +1,16 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: v0.3.18, github.com/davidomke/duocycle
+Status: v0.3.19, github.com/davidomke/duocycle
+  - SMART ZOOM (v0.3.19): a picture that nearly fills the screen
+    (or its collage half) no longer shows small bars — when
+    showing it whole would leave 18% or less of the panel spare,
+    DuoCycle zooms in slightly and centre-crops to fill, minimal
+    crop. Small baked-in blurred bars (a near-full picture pasted
+    into a tall canvas) are now detected and trimmed too, then
+    smart-zoomed. Pictures with lots of spare space keep the
+    Top/Collage gradient layout exactly. Diagnostics "Last draw"
+    notes effective=smartZoom with the spare percent.
   - FAVORITES MANAGER (v0.3.18): CYCLE card -> "View favorites"
     opens the whole pool: starred pictures first (gold, "Remove
     star"), then auto-favorites by priority name (teal, labeled with
