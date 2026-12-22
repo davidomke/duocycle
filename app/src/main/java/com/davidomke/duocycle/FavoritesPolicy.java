@@ -83,14 +83,29 @@ public final class FavoritesPolicy {
      * "AlexSam.jpg", "alex_and_sam", "19-alex-and-sam" all match.
      */
     public static boolean isAutoFavorite(String entryKey, List<String> keywords) {
+        return matchedKeyword(entryKey, keywords) != null;
+    }
+
+    /** The priority name this entry matched (for the favorites list
+     *  reason label), or null. Same whole-token rule as isAutoFavorite. */
+    public static String matchedKeyword(String entryKey, List<String> keywords) {
         if (entryKey == null || entryKey.isEmpty()
-                || keywords == null || keywords.isEmpty()) return false;
+                || keywords == null || keywords.isEmpty()) return null;
         for (String token : tokens(entryKey)) {
             for (String kw : keywords) {
-                if (token.equals(kw) || token.equals(kw + "s")) return true;
+                if (token.equals(kw) || token.equals(kw + "s")) return kw;
             }
         }
-        return false;
+        return null;
+    }
+
+    /** In the boosted pool: starred always; auto only while auto is on
+     *  and the entry is not on the user's exclude list (v0.3.18 — the
+     *  per-picture "not this one" for name matches). A star beats an
+     *  exclude: starring is the stronger, explicit signal. */
+    public static boolean inPool(boolean starred, boolean auto,
+                                 boolean excluded, boolean autoOn) {
+        return starred || (autoOn && auto && !excluded);
     }
 
     /** Lowercase letter tokens: split on non-letters + camelCase humps. */
@@ -148,15 +163,24 @@ public final class FavoritesPolicy {
     public static int[] boostedPool(List<String> entryKeys, List<String> matchKeys,
                                     Set<String> starredKeys,
                                     boolean autoOn, List<String> keywords) {
+        return boostedPool(entryKeys, matchKeys, starredKeys, null, autoOn, keywords);
+    }
+
+    /** As above, plus the v0.3.18 exclude list: excluded entries leave
+     *  the auto pool (a star still keeps them in). */
+    public static int[] boostedPool(List<String> entryKeys, List<String> matchKeys,
+                                    Set<String> starredKeys, Set<String> excludedKeys,
+                                    boolean autoOn, List<String> keywords) {
         List<Integer> pool = new ArrayList<>();
         if (entryKeys == null) return new int[0];
         for (int i = 0; i < entryKeys.size(); i++) {
             String key = entryKeys.get(i);
             boolean starred = starredKeys != null && key != null && starredKeys.contains(key);
+            boolean excluded = excludedKeys != null && key != null && excludedKeys.contains(key);
             String mk = matchKeys != null && i < matchKeys.size()
                     && matchKeys.get(i) != null && !matchKeys.get(i).isEmpty()
                     ? matchKeys.get(i) : key;
-            if (starred || (autoOn && isAutoFavorite(mk, keywords))) pool.add(i);
+            if (inPool(starred, isAutoFavorite(mk, keywords), excluded, autoOn)) pool.add(i);
         }
         int[] out = new int[pool.size()];
         for (int i = 0; i < pool.size(); i++) out[i] = pool.get(i);

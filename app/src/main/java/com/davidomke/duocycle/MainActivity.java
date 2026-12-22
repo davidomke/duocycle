@@ -1,6 +1,7 @@
 package com.davidomke.duocycle;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
 import android.app.WallpaperManager;
@@ -23,12 +24,15 @@ import android.util.DisplayMetrics;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.widget.Button;
 import android.widget.DatePicker;
 import android.widget.EditText;
 import android.widget.ImageView;
+import android.widget.BaseAdapter;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -88,6 +92,7 @@ public class MainActivity extends Activity {
     private Switch autoFavSwitch;
     private Button favButton;
     private TextView favCountsText;
+    private Button viewFavoritesButton;
     private boolean backfillRunning;
     private boolean pendingPriorityToast;
     private EditText widgetTitleInput;
@@ -492,6 +497,13 @@ public class MainActivity extends Activity {
         cycle.addView(boostRow);
         favCountsText = text("", 13.5f, MUTED, false);
         cycle.addView(favCountsText);
+        // Favorites manager (v0.3.18): see the whole pool, remove
+        // stars, exclude name-matches, tap one to show it now.
+        viewFavoritesButton = button("★  View favorites", false);
+        viewFavoritesButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showFavorites(); }
+        });
+        cycle.addView(viewFavoritesButton);
         addSpace(cycle, 8);
         LinearLayout autoFavRow = new LinearLayout(this);
         autoFavRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -871,6 +883,10 @@ public class MainActivity extends Activity {
                     : boosted ? Color.rgb(0, 200, 195) : Color.WHITE);
         }
         Store.FavCounts fc = Store.favCounts(this);
+        if (viewFavoritesButton != null) {
+            viewFavoritesButton.setText("★  View favorites"
+                    + (fc.boosted > 0 ? " (" + fc.boosted + ")" : ""));
+        }
         if (favCountsText != null) {
             favCountsText.setText(fc.boosted == 0
                     ? "Favorites pool is empty — star a picture, or set "
@@ -879,7 +895,9 @@ public class MainActivity extends Activity {
                             + "subfolder, e.g. alex-beach.jpg or Alex/IMG_1234.jpg."
                     : "Favorites pool: " + fc.boosted + " of " + fc.total
                             + "  (★ " + fc.starred + " starred, " + fc.auto
-                            + " auto by name)");
+                            + " auto by name"
+                            + (fc.excluded > 0 ? ", " + fc.excluded + " excluded" : "")
+                            + ")");
         }
 
         if (noFolder) {
@@ -1297,6 +1315,267 @@ public class MainActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    // ---------------- favorites manager (v0.3.18) ----------------
+    private static final class FavItem {
+        int index;
+        Store.Entry entry;
+        boolean starred, auto, excluded;
+        String keyword;
+    }
+
+    /** Starred first, then auto-by-name, excluded last; folder order
+     *  within each group. Auto items show even when the auto toggle is
+     *  off (labeled), so the list always explains the pool. */
+    private java.util.List<FavItem> favoriteItems() {
+        java.util.List<Store.Entry> entries = Store.loadEntries(this);
+        java.util.Set<String> stars = Store.favoriteKeys(this);
+        java.util.Set<String> excluded = Store.excludedKeys(this);
+        java.util.List<String> keywords = Store.priorityKeywords(this);
+        java.util.List<FavItem> starred = new java.util.ArrayList<>();
+        java.util.List<FavItem> auto = new java.util.ArrayList<>();
+        java.util.List<FavItem> excl = new java.util.ArrayList<>();
+        for (int i = 0; i < entries.size(); i++) {
+            Store.Entry e = entries.get(i);
+            FavItem it = new FavItem();
+            it.index = i;
+            it.entry = e;
+            it.starred = e.prefix != null && stars.contains(e.prefix);
+            it.excluded = e.prefix != null && excluded.contains(e.prefix);
+            it.keyword = FavoritesPolicy.matchedKeyword(e.matchText(), keywords);
+            it.auto = it.keyword != null;
+            if (it.starred) starred.add(it);
+            else if (it.auto && it.excluded) excl.add(it);
+            else if (it.auto) auto.add(it);
+        }
+        java.util.List<FavItem> out = new java.util.ArrayList<>();
+        out.addAll(starred); out.addAll(auto); out.addAll(excl);
+        return out;
+    }
+
+    private void showFavorites() {
+        final Dialog dialog = new Dialog(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackground(rounded(Color.rgb(22, 19, 42), CARD_EDGE, 20));
+        root.setPadding(dp(18), dp(16), dp(18), dp(14));
+        root.addView(text("★ Favorites", 22, TEXT, true));
+        final TextView header = text("", 13.5f, MUTED, false);
+        root.addView(header);
+        addSpace(root, 6);
+        final ListView list = new ListView(this);
+        list.setDivider(null);
+        list.setDividerHeight(dp(6));
+        final FavAdapter adapter = new FavAdapter(dialog, header);
+        list.setAdapter(adapter);
+        root.addView(list, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        Button close = button("Close", false);
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dialog.dismiss(); }
+        });
+        root.addView(close);
+        dialog.setContentView(root);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(
+                    new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            int w = getResources().getDisplayMetrics().widthPixels;
+            int h = getResources().getDisplayMetrics().heightPixels;
+            dialog.getWindow().setLayout(
+                    Math.min(w - dp(24), dp(640)), Math.round(h * 0.88f));
+        }
+        adapter.reload();
+        dialog.show();
+        Store.log(this, "favorites manager opened: " + adapter.getCount() + " items");
+    }
+
+    private final class FavAdapter extends BaseAdapter {
+        private final Dialog dialog;
+        private final TextView header;
+        private java.util.List<FavItem> items = new java.util.ArrayList<>();
+        private final java.util.Map<String, Bitmap> thumbCache =
+                new java.util.HashMap<>();
+        private final java.util.Set<String> thumbLoading =
+                new java.util.HashSet<>();
+        private final java.util.concurrent.ExecutorService thumbPool =
+                java.util.concurrent.Executors.newFixedThreadPool(2);
+
+        FavAdapter(Dialog dialog, TextView header) {
+            this.dialog = dialog;
+            this.header = header;
+        }
+
+        void reload() {
+            items = favoriteItems();
+            Store.FavCounts fc = Store.favCounts(MainActivity.this);
+            header.setText(items.isEmpty()
+                    ? "No favorites yet — star a picture with the ☆ above, "
+                            + "or set Priority names and pictures matching "
+                            + "them will appear here."
+                    : fc.boosted + " in the boost pool of " + fc.total
+                            + "  •  ★ " + fc.starred + " starred, " + fc.auto
+                            + " auto by name"
+                            + (fc.excluded > 0 ? ", " + fc.excluded + " excluded" : "")
+                            + (Store.autoFavorites(MainActivity.this)
+                                    ? "" : "  •  auto-favorite is OFF")
+                            + "\nTap a picture to show it now.");
+            notifyDataSetChanged();
+        }
+
+        @Override public int getCount() { return items.size(); }
+        @Override public Object getItem(int pos) { return items.get(pos); }
+        @Override public long getItemId(int pos) { return pos; }
+
+        @Override public View getView(int pos, View convert, ViewGroup parent) {
+            final FavItem it = items.get(pos);
+            LinearLayout row;
+            ImageView thumb;
+            TextView name, reason;
+            Button action;
+            if (convert instanceof LinearLayout
+                    && convert.getTag() instanceof Object[]) {
+                row = (LinearLayout) convert;
+                Object[] parts = (Object[]) convert.getTag();
+                thumb = (ImageView) parts[0];
+                name = (TextView) parts[1];
+                reason = (TextView) parts[2];
+                action = (Button) parts[3];
+            } else {
+                row = new LinearLayout(MainActivity.this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setBackground(rounded(Color.rgb(32, 28, 56), CARD_EDGE, 14));
+                row.setPadding(dp(10), dp(8), dp(10), dp(8));
+                thumb = new ImageView(MainActivity.this);
+                thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                thumb.setBackground(gradient(
+                        Color.rgb(0, 90, 95), Color.rgb(70, 36, 130), 10));
+                thumb.setClipToOutline(true);
+                thumb.setOutlineProvider(new ViewOutlineProvider() {
+                    @Override public void getOutline(View view, Outline outline) {
+                        outline.setRoundRect(0, 0, view.getWidth(),
+                                view.getHeight(), dp(10));
+                    }
+                });
+                LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(
+                        dp(76), dp(56));
+                thumbLp.setMargins(0, 0, dp(12), 0);
+                thumb.setLayoutParams(thumbLp);
+                row.addView(thumb);
+                LinearLayout labels = new LinearLayout(MainActivity.this);
+                labels.setOrientation(LinearLayout.VERTICAL);
+                labels.setLayoutParams(new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                name = text("", 15.5f, TEXT, true);
+                name.setMaxLines(2);
+                name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                labels.addView(name);
+                reason = text("", 12.5f, MUTED, false);
+                labels.addView(reason);
+                row.addView(labels);
+                action = button("", false);
+                action.setTextSize(13.5f);
+                action.setMinHeight(dp(44));
+                action.setPadding(dp(10), dp(6), dp(10), dp(6));
+                LinearLayout.LayoutParams actLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+                actLp.setMargins(dp(8), 0, 0, 0);
+                action.setLayoutParams(actLp);
+                row.addView(action);
+                row.setTag(new Object[]{thumb, name, reason, action});
+            }
+            boolean dimmed = it.excluded && !it.starred;
+            row.setAlpha(dimmed ? 0.55f : 1f);
+            name.setText(prettyName(it.entry.displayName()));
+            String kw = it.keyword == null ? "" : " “" + it.keyword + "”";
+            reason.setText(it.starred
+                    ? "★ Starred by you" + (it.auto ? "  •  also matches" + kw : "")
+                    : it.excluded
+                            ? "Excluded — matches" + kw + " but kept out of the pool"
+                            : "Auto-favorite — filename matches" + kw);
+            reason.setTextColor(it.starred ? Color.rgb(255, 201, 77)
+                    : dimmed ? FAINT : Color.rgb(0, 200, 195));
+            action.setText(it.starred ? "Remove star"
+                    : it.excluded ? "Restore" : "Exclude");
+            action.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (it.starred) {
+                        Store.setStarred(MainActivity.this, it.entry, false,
+                                "favorites-manager");
+                        toast("Removed star: " + prettyName(it.entry.displayName())
+                                + (it.auto && !it.excluded
+                                        ? " (still auto-favorite by name)" : ""));
+                    } else if (it.excluded) {
+                        Store.setExcluded(MainActivity.this, it.entry, false,
+                                "favorites-manager");
+                        toast("Restored to favorites: "
+                                + prettyName(it.entry.displayName()));
+                    } else {
+                        Store.setExcluded(MainActivity.this, it.entry, true,
+                                "favorites-manager");
+                        toast("Excluded from favorites pool: "
+                                + prettyName(it.entry.displayName()));
+                    }
+                    reload();
+                    refreshAll();
+                }
+            });
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    String shown = Store.showEntry(MainActivity.this,
+                            it.index, "favorites-manager");
+                    DuoWallpaperService.redrawAll("favorites-manager");
+                    toast("Now showing: " + prettyName(shown));
+                    dialog.dismiss();
+                    refreshAll();
+                }
+            });
+            loadThumb(thumb, Store.uriForRole(MainActivity.this, it.entry, "top"));
+            return row;
+        }
+
+        /** Lazy capped thumbnails: decode off-thread at <=192px, cache
+         *  by URI, ignore results for rows recycled to another picture. */
+        private void loadThumb(final ImageView thumb, final String uri) {
+            thumb.setTag(uri);
+            if (uri == null) { thumb.setImageBitmap(null); return; }
+            Bitmap cached;
+            synchronized (thumbCache) { cached = thumbCache.get(uri); }
+            if (cached != null) { thumb.setImageBitmap(cached); return; }
+            thumb.setImageBitmap(null);
+            synchronized (thumbLoading) {
+                if (!thumbLoading.add(uri)) return;
+            }
+            thumbPool.execute(new Runnable() {
+                @Override public void run() {
+                    Bitmap bmp = null;
+                    try {
+                        bmp = Img.decodeCapped(MainActivity.this, uri, 192, 144);
+                    } catch (Throwable ignored) { }
+                    final Bitmap result = bmp;
+                    synchronized (thumbCache) {
+                        if (result != null) {
+                            if (thumbCache.size() > 160) thumbCache.clear();
+                            thumbCache.put(uri, result);
+                        }
+                    }
+                    synchronized (thumbLoading) { thumbLoading.remove(uri); }
+                    if (result != null) {
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() {
+                                if (uri.equals(thumb.getTag())) {
+                                    thumb.setImageBitmap(result);
+                                } else {
+                                    notifyDataSetChanged();
+                                }
+                            }
+                        });
+                    }
+                }
+            });
+        }
     }
 
     // ---------------- widget settings ----------------

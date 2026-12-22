@@ -210,6 +210,31 @@ public class FavoritesPolicyTest {
         checkInt("star toggle empty key no-op",
                 FavoritesPolicy.toggleStarred(s0, "").size(), 1);
 
+        // v0.3.18 exclude list + matched keyword + inPool.
+        check("matchedKeyword alex",
+                "alex".equals(FavoritesPolicy.matchedKeyword("28-alex-theater", KW)), true);
+        check("matchedKeyword plural",
+                "alex".equals(FavoritesPolicy.matchedKeyword("alexs-trip", KW)), true);
+        check("matchedKeyword none",
+                FavoritesPolicy.matchedKeyword("01-moonlit", KW) == null, true);
+        check("matchedKeyword null key",
+                FavoritesPolicy.matchedKeyword(null, KW) == null, true);
+        check("inPool starred", FavoritesPolicy.inPool(true, false, false, false), true);
+        check("inPool auto on", FavoritesPolicy.inPool(false, true, false, true), true);
+        check("inPool auto off", FavoritesPolicy.inPool(false, true, false, false), false);
+        check("inPool excluded auto out",
+                FavoritesPolicy.inPool(false, true, true, true), false);
+        check("inPool star beats exclude",
+                FavoritesPolicy.inPool(true, true, true, true), true);
+        check("inPool neither", FavoritesPolicy.inPool(false, false, true, true), false);
+        Set<String> excl = new HashSet<>(Arrays.asList("28-alex-theater", "photo-a"));
+        int[] exclPool = FavoritesPolicy.boostedPool(keys, null, starred, excl, true, KW);
+        checkInt("pool excluded auto removed, starred kept", exclPool.length, 2);
+        checkInt("pool excl [0] starred photo-a", exclPool[0], 2);
+        checkInt("pool excl [1] family", exclPool[1], 3);
+        checkInt("pool null excludes = old behaviour",
+                FavoritesPolicy.boostedPool(keys, null, starred, null, true, KW).length, 3);
+
         if (failures > 0) {
             System.out.println(failures + " favorites-policy test failure(s)");
             System.exit(1);

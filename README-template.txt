@@ -1,7 +1,16 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: v0.3.17, github.com/davidomke/duocycle
+Status: v0.3.18, github.com/davidomke/duocycle
+  - FAVORITES MANAGER (v0.3.18): CYCLE card -> "View favorites"
+    opens the whole pool: starred pictures first (gold, "Remove
+    star"), then auto-favorites by priority name (teal, labeled with
+    the name they matched), thumbnails + names, counts header. Tap a
+    picture to show it now (Previous still walks back). Auto-favorites
+    you don't want boosted can be Excluded per picture — they stay
+    listed, dimmed, with Restore; excluding never touches the
+    priority-names list, and starring an excluded picture brings it
+    back. Empty pool explains how to add favorites.
   - COLOUR-HARMONY COLLAGE FALLBACK (v0.3.17): when no picture
     matches by name, the bottom panel is no longer just the next
     wide file — nearby suitable pictures are scored by colour
@@ -98,7 +107,11 @@ pick and widgets carry over; NO wallpaper re-apply needed.
 
 Verify this build:
 1. Install over; header reads "Build __STAMP__".
-2. Portrait fit (phone): SINGLE SCREEN card -> Portrait fit. It starts
+2. Favorites manager: CYCLE card -> "View favorites (N)". Starred and
+   auto-by-name pictures listed with thumbnails; Remove star /
+   Exclude / Restore update the pool counts; tap a picture and it
+   shows immediately, Previous returns to what was showing.
+3. Portrait fit (phone): SINGLE SCREEN card -> Portrait fit. It starts
    on Center (unchanged look). Tap Collage, go home: a wide photo now
    shows whole in the top half with another wide/square picture below
    it; Next/Prev still step one picture at a time and the widget name
@@ -107,9 +120,9 @@ Verify this build:
    picture with blurred bars baked into the file is trimmed to the
    sharp band in Top/Collage (v0.3.12) — Diagnostics "Last draw"
    shows effective=Top/Collage with bakedBars=trimmed.
-3. UPDATES card: "Check for updates" — with this release being the
+4. UPDATES card: "Check for updates" — with this release being the
    latest, it should say you're up to date (needs internet).
-4. Quick regression: widget Next/Prev + star, Mini Next/Prev, interval
+5. Quick regression: widget Next/Prev + star, Mini Next/Prev, interval
    change moves both screens (or phone) and both widgets agree.
 If anything misbehaves, send a Diagnostics screenshot plus:
     Android/data/com.davidomke.duocycle/files/SEND-ME.log

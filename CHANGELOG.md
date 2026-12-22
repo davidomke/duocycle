@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.3.18 — 2026-12-22
+
+- Favorites manager: CYCLE card "View favorites (N)" opens the
+  whole boost pool — starred pictures first (gold, Remove star),
+  then auto-favorites by priority name (teal, labeled with the
+  matched name), counts header, lazy capped thumbnails, scrollable
+  list that recycles rows. Tap a picture to show it now (Previous
+  history push, schedule reset). Empty pool explains how to add.
+- Per-picture exclude for auto-favorites: Exclude keeps a
+  name-matched picture out of the pool without editing priority
+  names; it stays listed dimmed with Restore. Excludes are keyed by
+  entry prefix like stars (survive rescans); a star beats an
+  exclude, and starring clears it. Pool counts, widget star, and
+  boost picks all honor excludes.
+
 ## v0.3.17 — 2026-12-22
 
 - Colour-harmony collage fallback: when no picture matches by

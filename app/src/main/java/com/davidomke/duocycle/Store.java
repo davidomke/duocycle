@@ -429,28 +429,76 @@ public final class Store {
     public static boolean isAutoFavorite(Context c, Entry e) {
         return e != null && FavoritesPolicy.isAutoFavorite(e.matchText(), priorityKeywords(c));
     }
-    /** In the boosted pool right now (starred, or auto while auto is on). */
+    /** Priority name this entry matched, or null (favorites list label). */
+    public static String matchedKeyword(Context c, Entry e) {
+        return e == null ? null
+                : FavoritesPolicy.matchedKeyword(e.matchText(), priorityKeywords(c));
+    }
+    /** Per-picture auto-favorite excludes (v0.3.18), keyed by prefix
+     *  like stars, so they survive rescans. Always a copy. */
+    public static Set<String> excludedKeys(Context c) {
+        Set<String> raw = prefs(c).getStringSet("excludedKeys", null);
+        return raw == null ? new HashSet<String>() : new HashSet<>(raw);
+    }
+    public static boolean isExcluded(Context c, Entry e) {
+        return e != null && e.prefix != null && excludedKeys(c).contains(e.prefix);
+    }
+    /** In the boosted pool right now: starred, or auto while auto is
+     *  on and not excluded. A star beats an exclude. */
     public static boolean isBoosted(Context c, Entry e) {
-        return isStarred(c, e) || (autoFavorites(c) && isAutoFavorite(c, e));
+        return e != null && FavoritesPolicy.inPool(isStarred(c, e),
+                isAutoFavorite(c, e), isExcluded(c, e), autoFavorites(c));
+    }
+
+    /** Star/unstar a specific entry (favorites manager). Starring
+     *  clears any exclude — the explicit star is the stronger signal. */
+    public static synchronized void setStarred(Context c, Entry e, boolean on,
+                                               String source) {
+        if (e == null || e.prefix == null) return;
+        Set<String> stars = favoriteKeys(c);
+        Set<String> excluded = excludedKeys(c);
+        if (on) { stars.add(e.prefix); excluded.remove(e.prefix); }
+        else stars.remove(e.prefix);
+        prefs(c).edit().putStringSet("favoriteKeys", stars)
+                .putStringSet("excludedKeys", excluded).commit();
+        log(c, "favorite " + (on ? "starred" : "unstarred")
+                + " (" + source + "): " + e.prefix);
+        WidgetProvider.updateAll(c);
+    }
+
+    /** Exclude/restore an auto-favorite (favorites manager). Excluding
+     *  keeps any star (star still wins); restore just drops the exclude. */
+    public static synchronized void setExcluded(Context c, Entry e, boolean on,
+                                                String source) {
+        if (e == null || e.prefix == null) return;
+        Set<String> excluded = excludedKeys(c);
+        if (on) excluded.add(e.prefix); else excluded.remove(e.prefix);
+        prefs(c).edit().putStringSet("excludedKeys", excluded).commit();
+        log(c, "favorite " + (on ? "excluded from auto pool" : "exclude removed")
+                + " (" + source + "): " + e.prefix);
+        WidgetProvider.updateAll(c);
     }
 
     public static final class FavCounts {
-        public int total, starred, auto, boosted;
+        public int total, starred, auto, boosted, excluded;
     }
     /** Counts over the current folder's entries (samples before a pick). */
     public static FavCounts favCounts(Context c) {
         List<Entry> entries = loadEntries(c);
         Set<String> starred = favoriteKeys(c);
+        Set<String> excluded = excludedKeys(c);
         boolean autoOn = autoFavorites(c);
         java.util.List<String> keywords = priorityKeywords(c);
         FavCounts fc = new FavCounts();
         fc.total = entries.size();
         for (Entry e : entries) {
             boolean s = e.prefix != null && starred.contains(e.prefix);
+            boolean x = e.prefix != null && excluded.contains(e.prefix);
             boolean a = FavoritesPolicy.isAutoFavorite(e.matchText(), keywords);
             if (s) fc.starred++;
             if (a) fc.auto++;
-            if (s || (autoOn && a)) fc.boosted++;
+            if (x && a && !s) fc.excluded++;
+            if (FavoritesPolicy.inPool(s, a, x, autoOn)) fc.boosted++;
         }
         return fc;
     }
@@ -467,7 +515,10 @@ public final class Store {
             return null;
         }
         Set<String> next = FavoritesPolicy.toggleStarred(favoriteKeys(c), cur.prefix);
-        prefs(c).edit().putStringSet("favoriteKeys", next).commit();
+        Set<String> excluded = excludedKeys(c);
+        if (next.contains(cur.prefix)) excluded.remove(cur.prefix);
+        prefs(c).edit().putStringSet("favoriteKeys", next)
+                .putStringSet("excludedKeys", excluded).commit();
         boolean nowStarred = next.contains(cur.prefix);
         log(c, "favorite " + (nowStarred ? "starred" : "unstarred")
                 + " (" + source + "): " + cur.prefix
@@ -546,7 +597,8 @@ public final class Store {
                 List<String> matchKeys = new ArrayList<>();
                 for (Entry e : entries) { keys.add(e.prefix); matchKeys.add(e.matchText()); }
                 int[] pool = FavoritesPolicy.boostedPool(
-                        keys, matchKeys, favoriteKeys(c), autoFavorites(c), priorityKeywords(c));
+                        keys, matchKeys, favoriteKeys(c), excludedKeys(c),
+                        autoFavorites(c), priorityKeywords(c));
                 int pick = FavoritesPolicy.pickFromPool(
                         pool, cur, new Random().nextInt());
                 if (pick >= 0 && pick != cur) {
@@ -614,6 +666,42 @@ public final class Store {
         // Keep any home-screen widget in sync no matter who advanced
         // (interval tick, double-tap, in-app button, widget Next).
         // Engines redraw via the service's prefs listener + redrawAll callers.
+        WidgetProvider.updateAll(c);
+        return name;
+    }
+
+    /**
+     * Jump straight to an entry (favorites manager tap, v0.3.18):
+     * pushes the outgoing picture onto Previous history, resets the
+     * interval timer, drops any sequential-resume. Returns the entry
+     * display name, or null for a bad index.
+     */
+    public static synchronized String showEntry(Context c, int index, String reason) {
+        List<Entry> entries = loadEntries(c);
+        if (index < 0 || index >= entries.size()) {
+            log(c, "showEntry (" + reason + ") bad index " + index
+                    + "/" + entries.size());
+            return null;
+        }
+        int cur = currentIndex(c);
+        if (cur < 0 || cur >= entries.size()) cur = 0;
+        int phase = phase(c);
+        long now = System.currentTimeMillis();
+        SharedPreferences.Editor ed = prefs(c).edit()
+                .putInt("currentIndex", index)
+                .putInt("phase", 0)
+                .remove("seqResumeIndex")
+                .putLong("nextChange", now + intervalMin(c) * 60000L)
+                .putLong("lastAdvanceAt", now)
+                .putString("lastAdvanceReason", reason);
+        if (index != cur || phase != 0) {
+            ed.putString("historyStack", AdvancePolicy.pushHistory(
+                    prefs(c).getString("historyStack", ""), cur, phase));
+        }
+        ed.commit();
+        String name = entries.get(index).displayName();
+        log(c, "showEntry (" + reason + ") -> [" + index + "/" + entries.size()
+                + "] " + name + " next in " + intervalMin(c) + " min");
         WidgetProvider.updateAll(c);
         return name;
     }
