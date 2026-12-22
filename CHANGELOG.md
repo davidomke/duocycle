@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.8 — 2026-12-22
+
+- Widget polish: Mini card is translucent so the wallpaper shows
+  through; Prev/Next pills stretch to the widget's full height and
+  pill + filename text scale with placed height (resize-aware).
+  Countdown widget bottom strip translucent; photo area unchanged.
+
 ## v0.3.7 — 2026-12-22 (first public release)
 
 - First public release on GitHub (github.com/davidomke/duocycle):

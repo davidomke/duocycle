@@ -1,7 +1,14 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: FIRST PUBLIC RELEASE (v0.3.7), github.com/davidomke/duocycle
+Status: v0.3.8, github.com/davidomke/duocycle
+  - WIDGET POLISH (v0.3.8): Mini card is translucent so the wallpaper
+    shows through; Prev/Next pills stretch to the widget's full height
+    and pill + filename text scale up when the Mini is placed tall
+    (resize it and watch). Countdown widget bottom strip is translucent
+    too; photo/countdown area unchanged. Existing placed widgets pick
+    this up in place on the next repaint (~1 min awake); remove+re-add
+    only if one keeps the old opaque look.
   - SELF-UPDATE IS LIVE: UPDATES card -> "Check for updates" checks
     GitHub Releases (also a quiet check about once a day on app open).
     When a newer release exists: Download & install, Android asks you
@@ -25,8 +32,9 @@ pick and widgets carry over; NO wallpaper re-apply needed.
 
 Verify this build:
 1. Install over; header reads "Build __STAMP__".
-2. CYCLE card: type your Priority names, Save — toast reports how many
-   filenames match; pool counts and widget star colour update.
+2. Mini widget: wallpaper visible through the card; if placed tall,
+   pills fill the height and text is larger. Resize taller/shorter and
+   confirm text rescales. Countdown strip slightly translucent.
 3. UPDATES card: "Check for updates" — with this release being the
    latest, it should say you're up to date (needs internet).
 4. Quick regression: widget Next/Prev + star, Mini Next/Prev, interval

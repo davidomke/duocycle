@@ -6,6 +6,8 @@ import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Bundle;
+import android.util.TypedValue;
 import android.util.Log;
 import android.widget.RemoteViews;
 
@@ -27,7 +29,7 @@ public class MiniWidgetProvider extends AppWidgetProvider {
     @Override public void onUpdate(Context ctx, AppWidgetManager mgr, int[] ids) {
         try {
             Store.log(ctx, "mini widget onUpdate ids=" + ids.length);
-            for (int id : ids) mgr.updateAppWidget(id, buildViews(ctx));
+            for (int id : ids) mgr.updateAppWidget(id, buildViews(ctx, mgr, id));
             WidgetProvider.scheduleTick(ctx);
         } catch (Throwable t) {
             Store.log(ctx, "mini widget onUpdate failed: " + Log.getStackTraceString(t));
@@ -86,8 +88,7 @@ public class MiniWidgetProvider extends AppWidgetProvider {
             AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);
             int[] ids = mgr.getAppWidgetIds(new ComponentName(ctx, MiniWidgetProvider.class));
             if (ids == null || ids.length == 0) return;
-            RemoteViews views = buildViews(ctx);
-            for (int id : ids) mgr.updateAppWidget(id, views);
+            for (int id : ids) mgr.updateAppWidget(id, buildViews(ctx, mgr, id));
         } catch (Throwable t) {
             Store.log(ctx, "mini widget updateMini failed: " + Log.getStackTraceString(t));
         }
@@ -103,10 +104,19 @@ public class MiniWidgetProvider extends AppWidgetProvider {
         }
     }
 
-    /** Fail-safe like the big widget: any failure -> minimal valid layout. */
-    private static RemoteViews buildViews(Context ctx) {
+    @Override public void onAppWidgetOptionsChanged(Context ctx, AppWidgetManager mgr,
+            int id, Bundle options) {
         try {
-            return buildViewsInner(ctx);
+            mgr.updateAppWidget(id, buildViews(ctx, mgr, id));
+        } catch (Throwable t) {
+            Store.log(ctx, "mini widget resize failed: " + Log.getStackTraceString(t));
+        }
+    }
+
+    /** Fail-safe like the big widget: any failure -> minimal valid layout. */
+    private static RemoteViews buildViews(Context ctx, AppWidgetManager mgr, int id) {
+        try {
+            return buildViewsInner(ctx, mgr, id);
         } catch (Throwable t) {
             Store.log(ctx, "mini widget buildViews failed, using fallback layout: "
                     + Log.getStackTraceString(t));
@@ -129,8 +139,25 @@ public class MiniWidgetProvider extends AppWidgetProvider {
         return v;
     }
 
-    private static RemoteViews buildViewsInner(Context ctx) {
+    private static RemoteViews buildViewsInner(Context ctx, AppWidgetManager mgr, int id) {
         RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_mini);
+        // v0.3.8: scale text with placed height so a tall Mini (David's
+        // S25+ placed it ~2 rows) fills instead of floating in the card.
+        // Pills already stretch match_parent in the layout.
+        int h = 40;
+        try {
+            Bundle o = mgr.getAppWidgetOptions(id);
+            if (o != null) h = Math.max(h, o.getInt(
+                    AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 40));
+        } catch (Throwable ignored) { }
+        float pillSp = h >= 120 ? 20f : h >= 75 ? 18f : 15f;
+        float nameSp = h >= 120 ? 22f : h >= 75 ? 18f : 15f;
+        v.setTextViewTextSize(R.id.widget_mini_prev_button,
+                TypedValue.COMPLEX_UNIT_SP, pillSp);
+        v.setTextViewTextSize(R.id.widget_mini_next_button,
+                TypedValue.COMPLEX_UNIT_SP, pillSp);
+        v.setTextViewTextSize(R.id.widget_mini_current,
+                TypedValue.COMPLEX_UNIT_SP, nameSp);
         Store.Entry cur = Store.currentEntry(ctx);
         // Same pretty pair name the big widget shows after "Now:".
         v.setTextViewText(R.id.widget_mini_current,

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- DuoCycle Mini widget (v0.3.5): single row, just Prev | file name | Next.
+<!-- DuoCycle Mini widget (v0.3.5; v0.3.8 translucent card, pills fill height, text scales with placed height): single row, just Prev | file name | Next.
      No photo/countdown/star/next-change by design — those stay on the big
      DuoCycle Countdown widget and in the app. Tapping the name opens the app.
      RemoteViews-allowed classes ONLY (LinearLayout, TextView). -->
@@ -25,7 +25,7 @@
         <TextView
             android:id="@+id/widget_mini_prev_button"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:minWidth="62dp"
             android:gravity="center"
             android:text="‹ Prev"
@@ -56,7 +56,7 @@
         <TextView
             android:id="@+id/widget_mini_next_button"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:minWidth="62dp"
             android:gravity="center"
             android:text="Next ›"

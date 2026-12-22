@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Mini widget inner card: same dark fill as the big widget, smaller
+<!-- Mini widget inner card: translucent dark fill (60% alpha, v0.3.8) so the wallpaper shows through, smaller
      corner radius so the short 4x1 strip reads as a pill, not a blob. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <corners android:radius="21dp" />
-    <solid android:color="#FF181430" />
+    <solid android:color="#99181430" />
 </shape>
