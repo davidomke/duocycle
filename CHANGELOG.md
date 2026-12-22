@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.3.9 — 2026-12-22
+
+- Widget translucency, round 2: the gradient frame is now border-only
+  (9-patch with a transparent center) — before, it filled the whole
+  widget behind the card, so the "translucent" card only darkened the
+  gradient and the wallpaper never showed. Mini card 33% alpha (Prev
+  pill 45%, Next 75%), Countdown strip 55%, text shadows for
+  readability over bright art.
+- Long picture names wrap onto a second line on both widgets (breaks
+  after `_`/`-` and at camelCase humps) instead of middle-ellipsizing
+  into one solid line.
+
 ## v0.3.8 — 2026-12-22
 
 - Widget polish: Mini card is translucent so the wallpaper shows

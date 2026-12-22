@@ -219,7 +219,8 @@ public class WidgetProvider extends AppWidgetProvider {
         v.setTextViewText(R.id.widget_remaining, Countdown.formatRemaining(now, target));
 
         v.setTextViewText(R.id.widget_current,
-                "Now: " + (cur == null ? "(no wallpapers)" : prettyName(cur.displayName())));
+                "Now: " + (cur == null ? "(no wallpapers)"
+                        : WidgetText.wrappable(prettyName(cur.displayName()))));
         v.setTextViewText(R.id.widget_next_change,
                 Countdown.formatNextChange(now, Store.nextChange(ctx)));
 

@@ -159,10 +159,11 @@ public class MiniWidgetProvider extends AppWidgetProvider {
         v.setTextViewTextSize(R.id.widget_mini_current,
                 TypedValue.COMPLEX_UNIT_SP, nameSp);
         Store.Entry cur = Store.currentEntry(ctx);
-        // Same pretty pair name the big widget shows after "Now:".
+        // Same pretty pair name the big widget shows after "Now:";
+        // wrappable() lets it break onto a 2nd line (v0.3.9).
         v.setTextViewText(R.id.widget_mini_current,
                 cur == null ? "(no wallpapers)"
-                        : WidgetProvider.prettyName(cur.displayName()));
+                        : WidgetText.wrappable(WidgetProvider.prettyName(cur.displayName())));
 
         // Tap the name (or card) -> open DuoCycle settings.
         Intent open = new Intent(ctx, MainActivity.class);

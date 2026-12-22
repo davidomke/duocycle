@@ -13,7 +13,7 @@ AJAR="$SDK/platforms/android-35/android.jar"
 APP=app/src/main
 B=build
 STAMP="$(TZ=America/Detroit date +%Y%m%d-%H%M)"
-VERSION="0.3.8"
+VERSION="0.3.9"
 VERSION_NAME="$VERSION-$STAMP"
 VERSION_CODE="$(TZ=America/Detroit date +%s)"
 VERSION_CODE=$((VERSION_CODE / 60))   # epoch minutes, monotonic
@@ -85,6 +85,11 @@ echo "== countdown formatting test =="
 javac -encoding UTF-8 -d "$B/test" \
   "$APP/java/com/davidomke/duocycle/Countdown.java" tools/CountdownTest.java
 java -cp "$B/test" CountdownTest
+
+echo "== widget-text test (filename wrap break points) =="
+javac -encoding UTF-8 -d "$B/test" \
+  "$APP/java/com/davidomke/duocycle/WidgetText.java" tools/WidgetTextTest.java
+java -cp "$B/test" WidgetTextTest
 
 echo "== RemoteViews layout audit (allowed classes only) =="
 # A plain <View> in a widget layout made Samsung refuse the widget in

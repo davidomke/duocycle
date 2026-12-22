@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Prev button: darker outlined pill so Next stays the primary action. -->
+<!-- Prev button: translucent (45% alpha, v0.3.9) outlined pill so Next stays the primary action. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <corners android:radius="24dp" />
-    <solid android:color="#B32A2450" />
+    <solid android:color="#732A2450" />
     <stroke android:width="2dp" android:color="#FF00AAA5" />
 </shape>

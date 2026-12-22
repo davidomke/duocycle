@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Bottom strip: dark card with a teal->purple gradient rule on top. -->
+<!-- Bottom strip: 55% alpha dark card (v0.3.9) with a teal->purple gradient rule on top. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
             <corners android:bottomLeftRadius="25dp" android:bottomRightRadius="25dp" />
-            <solid android:color="#CC1B1736" />
+            <solid android:color="#8C1B1736" />
         </shape>
     </item>
     <item android:gravity="top" android:height="3dp">

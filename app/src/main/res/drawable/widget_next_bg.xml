@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Next button: gradient pill matching the app identity. -->
+<!-- Next button: 75% alpha gradient pill matching the app identity. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <corners android:radius="24dp" />
-    <gradient android:angle="0" android:startColor="#E6009B96"
-        android:endColor="#E66A3FD4" />
+    <gradient android:angle="0" android:startColor="#BF009B96"
+        android:endColor="#BF6A3FD4" />
     <stroke android:width="2dp" android:color="#B3FFFFFF" />
 </shape>

@@ -1,14 +1,17 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: v0.3.8, github.com/davidomke/duocycle
-  - WIDGET POLISH (v0.3.8): Mini card is translucent so the wallpaper
-    shows through; Prev/Next pills stretch to the widget's full height
-    and pill + filename text scale up when the Mini is placed tall
-    (resize it and watch). Countdown widget bottom strip is translucent
-    too; photo/countdown area unchanged. Existing placed widgets pick
-    this up in place on the next repaint (~1 min awake); remove+re-add
-    only if one keeps the old opaque look.
+Status: v0.3.9, github.com/davidomke/duocycle
+  - WIDGET TRANSLUCENCY, ROUND 2 (v0.3.9): v0.3.8 still looked opaque
+    because the gradient frame filled the whole widget behind the card.
+    Now the frame is border-only and the Mini card is 33% alpha (Prev
+    pill 45%, Next 75%), so the wallpaper genuinely shows through;
+    Countdown strip 55%. Long picture names wrap onto a second line
+    (breaks after _ and -) instead of ellipsizing into one solid line,
+    on both widgets. Pills still stretch + text still scales with
+    placed height. Existing placed widgets update in place on the next
+    repaint (~1 min awake); remove+re-add only if one keeps the old
+    opaque look.
   - SELF-UPDATE IS LIVE: UPDATES card -> "Check for updates" checks
     GitHub Releases (also a quiet check about once a day on app open).
     When a newer release exists: Download & install, Android asks you
@@ -32,9 +35,10 @@ pick and widgets carry over; NO wallpaper re-apply needed.
 
 Verify this build:
 1. Install over; header reads "Build __STAMP__".
-2. Mini widget: wallpaper visible through the card; if placed tall,
-   pills fill the height and text is larger. Resize taller/shorter and
-   confirm text rescales. Countdown strip slightly translucent.
+2. Mini widget: wallpaper clearly visible through the card now; a long
+   file name wraps to two lines instead of "0014_Po...llpaper". If
+   placed tall, pills fill the height and text is larger; resize and
+   confirm text rescales. Countdown strip translucent, name wraps too.
 3. UPDATES card: "Check for updates" — with this release being the
    latest, it should say you're up to date (needs internet).
 4. Quick regression: widget Next/Prev + star, Mini Next/Prev, interval

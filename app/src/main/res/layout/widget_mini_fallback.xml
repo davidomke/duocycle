@@ -6,7 +6,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="@drawable/widget_bg"
+    android:background="@drawable/widget_frame"
     android:padding="3dp">
 
     <LinearLayout
@@ -26,6 +26,10 @@
             android:textColor="#FFFFFFFF"
             android:textSize="15sp"
             android:textStyle="bold"
+            android:shadowColor="#E6000000"
+            android:shadowDx="1"
+            android:shadowDy="2"
+            android:shadowRadius="4"
             android:maxLines="1"
             android:ellipsize="end" />
     </LinearLayout>
