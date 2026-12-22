@@ -1,7 +1,16 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: v0.3.9, github.com/davidomke/duocycle
+Status: v0.3.10, github.com/davidomke/duocycle
+  - PRIORITY-NAME MATCHING FIX (v0.3.10): names now match against the
+    FULL filename plus the subfolder name, not just the pair prefix.
+    Before, a name after -top/-bottom (beach-top-alex.jpg) or only in
+    the subfolder (Alex/IMG_1234.jpg) scored "no filenames match".
+    First app open silently rescans once to pick this up — cycle
+    position, Previous history and schedule are preserved. Save now
+    toasts "X of Y pictures match by name"; 0 matches explains the
+    filename/subfolder rule. Camera names (IMG_1234.jpg) in the root
+    folder still match nothing — rename or sort into named subfolders.
   - WIDGET TRANSLUCENCY, ROUND 2 (v0.3.9): v0.3.8 still looked opaque
     because the gradient frame filled the whole widget behind the card.
     Now the frame is border-only and the Mini card is 33% alpha (Prev

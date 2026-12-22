@@ -25,8 +25,14 @@ public final class Store {
         public String topUri;      // content:// or asset:// URI, may be null
         public String bottomUri;   // may be null
         public String singleUri;   // unpaired image used on every screen, may be null
+        public String matchKey;    // full filename(s)+subfolder for priority-name
+                                   // matching (v0.3.10); null on pre-0.3.10 scans
         public boolean isPair() { return singleUri == null; }
         public String displayName() { return prefix; }
+        /** Text priority names match against; prefix until a rescan fills matchKey. */
+        public String matchText() {
+            return matchKey != null && !matchKey.isEmpty() ? matchKey : prefix;
+        }
     }
 
     private Store() {}
@@ -81,7 +87,8 @@ public final class Store {
             sb.append(nz(e.prefix)).append('\t')
               .append(nz(e.topUri)).append('\t')
               .append(nz(e.bottomUri)).append('\t')
-              .append(nz(e.singleUri)).append('\n');
+              .append(nz(e.singleUri)).append('\t')
+              .append(nz(e.matchKey)).append('\n');
         }
         // Indices may shift with a new/rescanned folder, so the Previous
         // back-stack (stored indices) is no longer trustworthy. Same for
@@ -91,6 +98,75 @@ public final class Store {
                 .remove("historyStack")
                 .remove("advanceCounter")
                 .remove("seqResumeIndex").apply();
+    }
+
+    /**
+     * Replace entries after a rescan WITHOUT resetting the cycle
+     * (v0.3.10 matchKey backfill): current picture, phase, schedule,
+     * Previous history, boost counter and sequential-resume all carry
+     * over, remapped by prefix in case indices shifted. Unlike
+     * saveEntries, which is for a user-picked/rescanned folder.
+     */
+    public static synchronized void resaveEntriesPreservingState(
+            Context c, List<Entry> entries) {
+        List<Entry> old = loadEntries(c);
+        SharedPreferences p = prefs(c);
+        int cur = currentIndex(c);
+        String curPrefix = cur >= 0 && cur < old.size() ? old.get(cur).prefix : null;
+        int resume = p.getInt("seqResumeIndex", -1);
+        String resumePrefix = resume >= 0 && resume < old.size()
+                ? old.get(resume).prefix : null;
+        java.util.Map<String, Integer> newIndex = new java.util.HashMap<>();
+        for (int i = 0; i < entries.size(); i++) {
+            if (!newIndex.containsKey(entries.get(i).prefix)) {
+                newIndex.put(entries.get(i).prefix, i);
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (Entry e : entries) {
+            sb.append(nz(e.prefix)).append('\t')
+              .append(nz(e.topUri)).append('\t')
+              .append(nz(e.bottomUri)).append('\t')
+              .append(nz(e.singleUri)).append('\t')
+              .append(nz(e.matchKey)).append('\n');
+        }
+        SharedPreferences.Editor ed = p.edit().putString("entries", sb.toString());
+        Integer mappedCur = curPrefix != null ? newIndex.get(curPrefix) : null;
+        if (mappedCur != null) ed.putInt("currentIndex", mappedCur);
+        Integer mappedResume = resumePrefix != null ? newIndex.get(resumePrefix) : null;
+        if (mappedResume != null) ed.putInt("seqResumeIndex", mappedResume);
+        else ed.remove("seqResumeIndex");
+        // Remap Previous history indices by prefix; drop vanished entries.
+        String history = p.getString("historyStack", "");
+        if (history != null && !history.isEmpty()) {
+            StringBuilder hb = new StringBuilder();
+            for (String token : history.split(",")) {
+                String[] parts = token.split(":");
+                if (parts.length != 2) continue;
+                try {
+                    int oi = Integer.parseInt(parts[0]);
+                    if (oi < 0 || oi >= old.size()) continue;
+                    Integer ni = newIndex.get(old.get(oi).prefix);
+                    if (ni == null) continue;
+                    if (hb.length() > 0) hb.append(',');
+                    hb.append(ni).append(':').append("1".equals(parts[1]) ? 1 : 0);
+                } catch (NumberFormatException ignored) { }
+            }
+            ed.putString("historyStack", hb.toString());
+        }
+        ed.commit();
+        log(c, "entries resaved preserving state: " + entries.size()
+                + " entries, current " + curPrefix + " -> index " + mappedCur);
+    }
+
+    /** True when a picked folder's entries predate matchKey (pre-0.3.10 scan). */
+    public static boolean entriesNeedMatchKeyBackfill(Context c) {
+        String folder = prefs(c).getString("folderUri", "");
+        if (folder == null || folder.isEmpty()) return false;
+        for (Entry e : loadEntries(c)) {
+            if (e.matchKey == null) return true;
+        }
+        return false;
     }
 
     public static List<Entry> loadEntries(Context c) {
@@ -108,6 +184,7 @@ public final class Store {
                 e.topUri = emptyToNull(p[1]);
                 e.bottomUri = emptyToNull(p[2]);
                 e.singleUri = emptyToNull(p[3]);
+                e.matchKey = p.length >= 5 ? emptyToNull(p[4]) : null;
                 out.add(e);
             }
         }
@@ -306,7 +383,7 @@ public final class Store {
         return e != null && e.prefix != null && favoriteKeys(c).contains(e.prefix);
     }
     public static boolean isAutoFavorite(Context c, Entry e) {
-        return e != null && FavoritesPolicy.isAutoFavorite(e.prefix, priorityKeywords(c));
+        return e != null && FavoritesPolicy.isAutoFavorite(e.matchText(), priorityKeywords(c));
     }
     /** In the boosted pool right now (starred, or auto while auto is on). */
     public static boolean isBoosted(Context c, Entry e) {
@@ -326,7 +403,7 @@ public final class Store {
         fc.total = entries.size();
         for (Entry e : entries) {
             boolean s = e.prefix != null && starred.contains(e.prefix);
-            boolean a = FavoritesPolicy.isAutoFavorite(e.prefix, keywords);
+            boolean a = FavoritesPolicy.isAutoFavorite(e.matchText(), keywords);
             if (s) fc.starred++;
             if (a) fc.auto++;
             if (s || (autoOn && a)) fc.boosted++;
@@ -422,9 +499,10 @@ public final class Store {
             int every = boostEvery(c);
             if (FavoritesPolicy.isBoostedAdvance(advanceCounter, every)) {
                 List<String> keys = new ArrayList<>();
-                for (Entry e : entries) keys.add(e.prefix);
+                List<String> matchKeys = new ArrayList<>();
+                for (Entry e : entries) { keys.add(e.prefix); matchKeys.add(e.matchText()); }
                 int[] pool = FavoritesPolicy.boostedPool(
-                        keys, favoriteKeys(c), autoFavorites(c), priorityKeywords(c));
+                        keys, matchKeys, favoriteKeys(c), autoFavorites(c), priorityKeywords(c));
                 int pick = FavoritesPolicy.pickFromPool(
                         pool, cur, new Random().nextInt());
                 if (pick >= 0 && pick != cur) {

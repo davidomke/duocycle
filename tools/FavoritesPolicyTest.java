@@ -119,18 +119,64 @@ public class FavoritesPolicyTest {
         java.util.List<String> keys = Arrays.asList(
                 "01-moonlit", "28-alex-theater", "photo-a", "37-family-selfie", "photo-b");
         Set<String> starred = new HashSet<>(Arrays.asList("photo-a", "not-in-folder"));
-        int[] pool = FavoritesPolicy.boostedPool(keys, starred, true, KW);
+        int[] pool = FavoritesPolicy.boostedPool(keys, null, starred, true, KW);
         checkInt("pool size starred+auto", pool.length, 3);
         checkInt("pool[0] auto alex", pool[0], 1);
         checkInt("pool[1] starred", pool[1], 2);
         checkInt("pool[2] auto family", pool[2], 3);
-        int[] starredOnly = FavoritesPolicy.boostedPool(keys, starred, false, KW);
+        int[] starredOnly = FavoritesPolicy.boostedPool(keys, null, starred, false, KW);
         checkInt("pool auto off = starred only", starredOnly.length, 1);
         checkInt("pool auto off index", starredOnly[0], 2);
         checkInt("pool empty when nothing marked",
-                FavoritesPolicy.boostedPool(keys, new HashSet<String>(), false, KW).length, 0);
+                FavoritesPolicy.boostedPool(keys, null, new HashSet<String>(), false, KW).length, 0);
         checkInt("pool null keys",
-                FavoritesPolicy.boostedPool(null, starred, true, KW).length, 0);
+                FavoritesPolicy.boostedPool(null, null, starred, true, KW).length, 0);
+
+        // v0.3.10 matchKey: full filename + subfolder, not just pair prefix.
+        // (Regression: "0 match" for names after -top/-bottom or only in
+        // the subfolder name, e.g. a person folder of camera filenames.)
+        check("matchKey joins parts",
+                FavoritesPolicy.matchKey("beach", "beach-top-alex.jpg", "Family")
+                        .equals("beach beach-top-alex.jpg Family"), true);
+        check("matchKey skips null/empty",
+                FavoritesPolicy.matchKey("alex-beach", null, "", "  ")
+                        .equals("alex-beach"), true);
+        check("name after -top matches via matchKey",
+                FavoritesPolicy.isAutoFavorite(
+                        FavoritesPolicy.matchKey("beach", "beach-top-alex.jpg", null), KW),
+                true);
+        check("name after -top missed by prefix alone (old bug)",
+                FavoritesPolicy.isAutoFavorite("beach", KW), false);
+        check("subfolder name matches camera filename",
+                FavoritesPolicy.isAutoFavorite(
+                        FavoritesPolicy.matchKey("IMG_1234.jpg", "Alex"), KW), true);
+        check("family subfolder matches",
+                FavoritesPolicy.isAutoFavorite(
+                        FavoritesPolicy.matchKey("IMG_9876.jpg", "Family"), KW), true);
+        check("camera filename alone matches nothing",
+                FavoritesPolicy.isAutoFavorite(
+                        FavoritesPolicy.matchKey("IMG_1234.jpg", ""), KW), false);
+        check("single IMG_alex_01", FavoritesPolicy.isAutoFavorite(
+                FavoritesPolicy.matchKey("IMG_alex_01.jpg", ""), KW), true);
+        check("pair alex-sam full names", FavoritesPolicy.isAutoFavorite(
+                FavoritesPolicy.matchKey("alex-sam", "alex-sam-top.jpg",
+                        "alex-sam-bottom.jpg"), KW), true);
+        check("uppercase subfolder", FavoritesPolicy.isAutoFavorite(
+                FavoritesPolicy.matchKey("IMG_1.jpg", "ALEX"), KW), true);
+        check("buried name in subfolder still no match",
+                FavoritesPolicy.isAutoFavorite(
+                        FavoritesPolicy.matchKey("IMG_1.jpg", "Alexandria"), KW), false);
+        // Pool honors matchKeys while stars stay keyed by prefix.
+        java.util.List<String> pfx = Arrays.asList("beach", "IMG_1234", "01-moonlit");
+        java.util.List<String> mks = Arrays.asList(
+                FavoritesPolicy.matchKey("beach", "beach-top-alex.jpg"),
+                FavoritesPolicy.matchKey("IMG_1234.jpg", "Sam"),
+                FavoritesPolicy.matchKey("01-moonlit-top.jpg", ""));
+        int[] mkPool = FavoritesPolicy.boostedPool(pfx, mks,
+                new HashSet<String>(), true, KW);
+        checkInt("pool via matchKeys size", mkPool.length, 2);
+        checkInt("pool via matchKeys [0]", mkPool[0], 0);
+        checkInt("pool via matchKeys [1]", mkPool[1], 1);
 
         // Pick from pool: in-pool, no immediate repeat, empty fallback.
         int[] p = {5, 9, 12};

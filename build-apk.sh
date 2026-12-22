@@ -13,7 +13,7 @@ AJAR="$SDK/platforms/android-35/android.jar"
 APP=app/src/main
 B=build
 STAMP="$(TZ=America/Detroit date +%Y%m%d-%H%M)"
-VERSION="0.3.9"
+VERSION="0.3.10"
 VERSION_NAME="$VERSION-$STAMP"
 VERSION_CODE="$(TZ=America/Detroit date +%s)"
 VERSION_CODE=$((VERSION_CODE / 60))   # epoch minutes, monotonic

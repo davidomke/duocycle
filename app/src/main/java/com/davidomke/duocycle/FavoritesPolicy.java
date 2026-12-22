@@ -118,17 +118,45 @@ public final class FavoritesPolicy {
     }
 
     /**
-     * Indices of the boosted pool: starred keys union (auto-favorites
-     * when autoOn). Keys are entry prefixes, stable across rescans.
+     * Text auto-favorite matching runs against for one entry: the FULL
+     * filename(s) plus the subfolder name they live in (v0.3.10).
+     * Before, matching used only the pair prefix, so a name after
+     * -top/-bottom ("beach-top-alex.jpg") or only in the subfolder
+     * ("Alex/IMG_1234.jpg") never matched — a folder organised by
+     * person with camera filenames scored zero. Parts are joined with
+     * spaces (a token boundary); null/empty parts are skipped.
      */
-    public static int[] boostedPool(List<String> entryKeys, Set<String> starredKeys,
+    public static String matchKey(String... parts) {
+        StringBuilder sb = new StringBuilder();
+        if (parts != null) {
+            for (String p : parts) {
+                if (p == null || p.trim().isEmpty()) continue;
+                if (sb.length() > 0) sb.append(' ');
+                sb.append(p.trim());
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Indices of the boosted pool: starred keys union (auto-favorites
+     * when autoOn). Starred keys are entry prefixes (stable across
+     * rescans); auto matching runs on matchKeys (full filename +
+     * subfolder, see matchKey). matchKeys may be null/short — those
+     * entries fall back to their prefix.
+     */
+    public static int[] boostedPool(List<String> entryKeys, List<String> matchKeys,
+                                    Set<String> starredKeys,
                                     boolean autoOn, List<String> keywords) {
         List<Integer> pool = new ArrayList<>();
         if (entryKeys == null) return new int[0];
         for (int i = 0; i < entryKeys.size(); i++) {
             String key = entryKeys.get(i);
             boolean starred = starredKeys != null && key != null && starredKeys.contains(key);
-            if (starred || (autoOn && isAutoFavorite(key, keywords))) pool.add(i);
+            String mk = matchKeys != null && i < matchKeys.size()
+                    && matchKeys.get(i) != null && !matchKeys.get(i).isEmpty()
+                    ? matchKeys.get(i) : key;
+            if (starred || (autoOn && isAutoFavorite(mk, keywords))) pool.add(i);
         }
         int[] out = new int[pool.size()];
         for (int i = 0; i < pool.size(); i++) out[i] = pool.get(i);

@@ -19,6 +19,7 @@ public final class Scanner {
     private static final class Doc {
         String name;
         String uri;
+        String folder; // subfolder name ("" at root) — priority names match it too
     }
 
     public static final class ScanResult {
@@ -32,7 +33,7 @@ public final class Scanner {
         List<Doc> images = new ArrayList<>();
         try {
             String rootId = DocumentsContract.getTreeDocumentId(treeUri);
-            collect(ctx, treeUri, rootId, images, 0);
+            collect(ctx, treeUri, rootId, images, 0, "");
         } catch (Exception e) {
             Store.log(ctx, "scan failed for " + treeUri + ": " + e);
             res.summary = "Scan failed: " + e.getMessage();
@@ -42,10 +43,12 @@ public final class Scanner {
 
         // Map name -> uri (first wins), keep names list for the pure parser.
         Map<String, String> byName = new LinkedHashMap<>();
+        Map<String, String> folderByName = new LinkedHashMap<>();
         List<String> names = new ArrayList<>();
         for (Doc d : images) {
             if (!byName.containsKey(d.name)) {
                 byName.put(d.name, d.uri);
+                folderByName.put(d.name, d.folder);
                 names.add(d.name);
             } else {
                 Store.log(ctx, "scan: duplicate filename ignored: " + d.name);
@@ -57,6 +60,11 @@ public final class Scanner {
             en.prefix = e.getKey();
             en.topUri = e.getValue()[0] != null ? byName.get(e.getValue()[0]) : null;
             en.bottomUri = e.getValue()[1] != null ? byName.get(e.getValue()[1]) : null;
+            // Full filenames (incl. anything after -top/-bottom) + subfolder
+            // names, so priority names match wherever the user put them.
+            en.matchKey = FavoritesPolicy.matchKey(en.prefix,
+                    e.getValue()[0], folderByName.get(e.getValue()[0]),
+                    e.getValue()[1], folderByName.get(e.getValue()[1]));
             res.entries.add(en);
             res.pairCount++;
         }
@@ -64,6 +72,7 @@ public final class Scanner {
             Store.Entry en = new Store.Entry();
             en.prefix = stripExt(s);
             en.singleUri = byName.get(s);
+            en.matchKey = FavoritesPolicy.matchKey(s, folderByName.get(s));
             res.entries.add(en);
             res.singleCount++;
         }
@@ -84,7 +93,7 @@ public final class Scanner {
     }
 
     private static void collect(Context ctx, Uri treeUri, String parentId,
-                                List<Doc> images, int depth) {
+                                List<Doc> images, int depth, String folderName) {
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId);
         String[] cols = {
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -107,6 +116,7 @@ public final class Scanner {
                     if (PairParser.isImage(name)) {
                         Doc d = new Doc();
                         d.name = name;
+                        d.folder = folderName;
                         d.uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id).toString();
                         images.add(d);
                     }
@@ -115,7 +125,7 @@ public final class Scanner {
             if (depth == 0) {
                 for (String[] sd : subdirs) {
                     Store.log(ctx, "scan: descending one level into subfolder " + sd[1]);
-                    collect(ctx, treeUri, sd[0], images, depth + 1);
+                    collect(ctx, treeUri, sd[0], images, depth + 1, sd[1]);
                 }
             }
         } catch (Exception e) {

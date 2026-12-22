@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.3.10 — 2026-12-22
+
+- Priority-name matching fix: names now match against the full
+  filename plus the subfolder name, not just the pair prefix. Before,
+  a name after `-top`/`-bottom` (`beach-top-alex.jpg`) or only in the
+  subfolder (`Alex/IMG_1234.jpg`) scored "no filenames match".
+  First app open after updating silently rescans once to pick this
+  up, preserving cycle position, Previous history and schedule.
+- Saving Priority names now toasts "X of Y pictures match by name";
+  a zero result explains the filename/subfolder rule, and Diagnostics
+  shows the same counts plus the hint when nothing matches.
+
 ## v0.3.9 — 2026-12-22
 
 - Widget translucency, round 2: the gradient frame is now border-only

@@ -88,6 +88,8 @@ public class MainActivity extends Activity {
     private Switch autoFavSwitch;
     private Button favButton;
     private TextView favCountsText;
+    private boolean backfillRunning;
+    private boolean pendingPriorityToast;
     private EditText widgetTitleInput;
     private EditText priorityNamesInput;
     private TextView updateStatusText;
@@ -116,6 +118,7 @@ public class MainActivity extends Activity {
         Store.ensureSchedule(this);
         buildUi();
         refreshAll();
+        maybeBackfillMatchKeys();
         UpdateChecker.maybeAutoCheck(this);
     }
 
@@ -540,11 +543,16 @@ public class MainActivity extends Activity {
                 Store.setPriorityNames(MainActivity.this,
                         priorityNamesInput.getText().toString());
                 priorityNamesInput.setText(Store.priorityNamesText(MainActivity.this));
-                Store.FavCounts fc = Store.favCounts(MainActivity.this);
-                toast(fc.auto > 0
-                        ? "Priority names saved — " + fc.auto
-                                + " picture(s) match by name"
-                        : "Priority names saved — no filenames match yet");
+                if (Store.entriesNeedMatchKeyBackfill(MainActivity.this)) {
+                    // Pre-0.3.10 scan: counts would miss subfolder/suffix
+                    // names. Rescan (preserving cycle state), then toast
+                    // the real count from the backfill completion.
+                    pendingPriorityToast = true;
+                    toast("Priority names saved — rescanning folder to recount…");
+                    maybeBackfillMatchKeys();
+                } else {
+                    toastPriorityCounts();
+                }
                 refreshAll();
             }
         });
@@ -841,8 +849,10 @@ public class MainActivity extends Activity {
         Store.FavCounts fc = Store.favCounts(this);
         if (favCountsText != null) {
             favCountsText.setText(fc.boosted == 0
-                    ? "Favorites pool is empty — star a picture or turn on "
-                            + "auto-favorite names and the boost starts working."
+                    ? "Favorites pool is empty — star a picture, or set "
+                            + "Priority names below. A name matches when it "
+                            + "appears as a word in the filename or its "
+                            + "subfolder, e.g. alex-beach.jpg or Alex/IMG_1234.jpg."
                     : "Favorites pool: " + fc.boosted + " of " + fc.total
                             + "  (★ " + fc.starred + " starred, " + fc.auto
                             + " auto by name)");
@@ -1068,6 +1078,12 @@ public class MainActivity extends Activity {
             sb.append("  ⚠ Boosted pool is empty: boost turns fall back to normal "
                     + "advance until a picture is starred or auto-favorite names match.\n");
         }
+        if (fc.auto == 0 && !Store.priorityKeywords(this).isEmpty()) {
+            sb.append("  Priority names match 0 of ").append(fc.total)
+              .append(": a name must appear as a word in the filename or its ")
+              .append("subfolder (e.g. alex-beach.jpg, Alex/IMG_1234.jpg). ")
+              .append("Camera names like IMG_1234.jpg in the root folder match nothing.\n");
+        }
         Store.Entry curEntry = Store.currentEntry(this);
         if (curEntry != null) {
             sb.append("Current: ").append(curEntry.prefix)
@@ -1158,6 +1174,59 @@ public class MainActivity extends Activity {
             return;
         }
         scanAsync(Uri.parse(folder));
+    }
+
+    /** Save-priority-names result toast; counts agree with Diagnostics. */
+    private void toastPriorityCounts() {
+        Store.FavCounts fc = Store.favCounts(this);
+        Store.log(this, "priority names saved: " + fc.auto + " of " + fc.total
+                + " match by name (pool " + fc.boosted + ")");
+        toast(fc.auto > 0
+                ? "Priority names saved — " + fc.auto + " of " + fc.total
+                        + " pictures match by name"
+                : "Priority names saved — 0 of " + fc.total + " match. "
+                        + "A name must appear as a word in the filename or "
+                        + "its subfolder, e.g. alex-beach.jpg");
+    }
+
+    /**
+     * One-time v0.3.10 backfill: entries scanned before matchKey existed
+     * only matched on the pair prefix, missing names after -top/-bottom
+     * and in subfolder names. Rescan silently, preserving cycle state.
+     */
+    private void maybeBackfillMatchKeys() {
+        if (backfillRunning || !Store.entriesNeedMatchKeyBackfill(this)) return;
+        final String folder = Store.prefs(this).getString("folderUri", "");
+        if (folder == null || folder.isEmpty()) return;
+        backfillRunning = true;
+        Store.log(this, "matchKey backfill rescan starting");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final Scanner.ScanResult res =
+                        Scanner.scan(MainActivity.this, Uri.parse(folder));
+                uiHandler.post(new Runnable() {
+                    @Override public void run() {
+                        backfillRunning = false;
+                        if (res.entries.isEmpty()) {
+                            Store.log(MainActivity.this,
+                                    "matchKey backfill: scan empty, keeping old entries");
+                            if (pendingPriorityToast) {
+                                pendingPriorityToast = false;
+                                toastPriorityCounts();
+                            }
+                            return;
+                        }
+                        Store.resaveEntriesPreservingState(MainActivity.this, res.entries);
+                        WidgetProvider.updateAll(MainActivity.this);
+                        refreshAll();
+                        if (pendingPriorityToast) {
+                            pendingPriorityToast = false;
+                            toastPriorityCounts();
+                        }
+                    }
+                });
+            }
+        }).start();
     }
 
     private void scanAsync(final Uri tree) {
