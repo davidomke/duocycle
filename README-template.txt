@@ -1,7 +1,13 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: v0.3.14, github.com/davidomke/duocycle
+Status: v0.3.15, github.com/davidomke/duocycle
+  - GRADIENT BACKDROP (v0.3.15): wherever a picture doesn't fill the
+    screen — Collage gaps, Top mode below the photo, the fallback
+    screen — the backdrop is now a richer teal-to-deep-purple
+    diagonal gradient matching the app header and widget frame. The
+    old gradient was so dark it read as flat navy. Dim setting still
+    applies on top; nothing else changes.
   - LAUNCH FIX (v0.3.14): v0.3.12/13 shipped broken — a compile
     error was swallowed by the build script and the APK contained
     only part of the app, so it crashed / would not launch. Fixed

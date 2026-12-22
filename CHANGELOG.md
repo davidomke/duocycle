@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.3.15 — 2026-12-22
+
+- Gradient backdrop polish: wherever a picture doesn't fill the
+  screen (Collage gaps, Top mode below the photo, fallback screen)
+  the backdrop is now a richer teal -> teal-blue -> deep purple
+  diagonal gradient matching the app header / widget frame palette.
+  The old stops were so dark the collage middle gap read as flat
+  navy. Dim overlay behavior unchanged.
+
 ## v0.3.14 — 2026-12-22
 
 - LAUNCH FIX. v0.3.12/13 were broken builds: three helper methods

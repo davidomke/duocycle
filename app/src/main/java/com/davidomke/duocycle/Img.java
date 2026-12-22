@@ -147,11 +147,22 @@ public final class Img {
     }
 
     /** DuoCycle teal-to-purple gradient, the backdrop behind portrait-fit
-     *  panels so spare screen reads as intentional, not letterbox black. */
+     *  panels so spare screen reads as intentional, not letterbox black.
+     *  v0.3.15: richer stops matching the app header / widget frame
+     *  palette (the old rgb(8,47,58)->(38,16,66) read as flat navy in
+     *  collage gaps), on a subtle diagonal. Still dark enough for white
+     *  icons/text; the dim overlay applies on top as before. */
+    static final int[] GRADIENT_STOPS = {
+            Color.rgb(0, 96, 102),    // teal, top-left
+            Color.rgb(16, 58, 104),   // teal-blue blend, middle
+            Color.rgb(66, 30, 124),   // deep purple, bottom
+    };
+    static final float[] GRADIENT_POS = {0f, 0.48f, 1f};
+
     public static void drawGradient(Canvas canvas, int w, int h, int alpha) {
         Paint grad = new Paint();
-        grad.setShader(new LinearGradient(0, 0, 0, h,
-                Color.rgb(8, 47, 58), Color.rgb(38, 16, 66), Shader.TileMode.CLAMP));
+        grad.setShader(new LinearGradient(0, 0, w * 0.38f, h,
+                GRADIENT_STOPS, GRADIENT_POS, Shader.TileMode.CLAMP));
         grad.setAlpha(alpha);
         canvas.drawRect(0, 0, w, h, grad);
     }
@@ -197,8 +208,8 @@ public final class Img {
 
     public static void drawFallback(Canvas canvas, int w, int h, String role) {
         Paint grad = new Paint();
-        grad.setShader(new LinearGradient(0, 0, w, h,
-                Color.rgb(0, 105, 110), Color.rgb(74, 20, 140), Shader.TileMode.CLAMP));
+        grad.setShader(new LinearGradient(0, 0, w * 0.38f, h,
+                GRADIENT_STOPS, GRADIENT_POS, Shader.TileMode.CLAMP));
         canvas.drawRect(0, 0, w, h, grad);
         Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
         text.setColor(Color.WHITE);
