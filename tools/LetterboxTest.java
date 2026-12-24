@@ -30,6 +30,30 @@ public class LetterboxTest {
         return lum;
     }
 
+    /** Figure on solid dark backdrop: smooth background, sharp
+     *  head/eyes (~10-19%), sharp torso with bright emblem
+     *  (~25-55%), smooth dark legs, sharp feet (~86-93%). */
+    static int[] figureOnSolid(int w, int h) {
+        int[] lum = new int[w * h];
+        Random r = new Random(11);
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int v = 55 + (y * 15 / h); // solid backdrop gradient
+                boolean body = x >= w * 30 / 100 && x < w * 72 / 100;
+                if (body && y >= h * 10 / 100 && y < h * 20 / 100)
+                    v = 30 + r.nextInt(160);        // head + eyes
+                else if (body && y >= h * 25 / 100 && y < h * 56 / 100)
+                    v = 20 + r.nextInt(220);        // torso + emblem
+                else if (body && y >= h * 56 / 100 && y < h * 86 / 100)
+                    v = 35 + (x * 10 / w);          // smooth dark legs
+                else if (body && y >= h * 86 / 100 && y < h * 94 / 100)
+                    v = 30 + r.nextInt(140);        // feet
+                lum[y * w + x] = v;
+            }
+        }
+        return lum;
+    }
+
     public static void main(String[] args) {
         // Screenshot shape: band ~37%..64% of a portrait canvas.
         int[] band = Letterbox.detectBand(canvas(192, 416, 154, 266, 1), 192, 416);
@@ -65,6 +89,22 @@ public class LetterboxTest {
         // Bars under 3% each: still not letterbox.
         ok(Letterbox.detectBand(canvas(192, 416, 8, 408, 7), 192, 416) == null,
                 "sub-3% bars untouched");
+
+        // v0.3.22 regression: full-body figure on a solid backdrop
+        // (symbiote Spider-Man). Head/eyes and feet are sharp runs
+        // in the supposed "bars", torso is the longest run, legs are
+        // smooth dark. Must NOT trim head and legs.
+        ok(Letterbox.detectBand(figureOnSolid(128, 256), 128, 256) == null,
+                "figure on solid backdrop untouched");
+
+        // Sharp content inside a bar (watermark/text/scene) vetoes.
+        int[] marked = canvas(192, 416, 154, 266, 8);
+        Random mr = new Random(9);
+        for (int y = 40; y < 70; y++)
+            for (int x = 60; x < 132; x++)
+                marked[y * 192 + x] = 40 + mr.nextInt(180);
+        ok(Letterbox.detectBand(marked, 192, 416) == null,
+                "sharp run inside bar vetoes trim");
 
         ok(Letterbox.detectBand(null, 192, 416) == null, "null safe");
         ok(Letterbox.detectBand(new int[10], 192, 416) == null, "short array safe");

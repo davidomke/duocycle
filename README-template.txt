@@ -1,7 +1,13 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: v0.3.21, github.com/davidomke/duocycle
+Status: v0.3.22, github.com/davidomke/duocycle
+  - LETTERBOX FALSE-POSITIVE FIX (v0.3.22): a full-body figure
+    on a solid backdrop (dark head/legs, bright torso) could be
+    misread as a wide picture with baked blurred bars, trimming
+    head and legs. Detection now vetoes when sharp content sits
+    inside a supposed bar and requires bars to be much lower
+    detail; true blurred/solid baked bars still trim.
   - LOCATE / DELETE (v0.3.21): NOW SHOWING gains "Open in Files"
     (opens the showing picture, or its parent folder if no viewer
     handles it) and "Delete picture" (confirm first; a matched pair

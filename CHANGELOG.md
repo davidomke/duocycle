@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.3.22 — 2026-12-24
+
+- Letterbox false-positive fix: a full-body figure on a solid
+  backdrop (dark head/legs, bright torso) could be misread as a
+  wide picture with baked blurred bars, trimming head and legs.
+  Detection now vetoes when a sharp run sits inside a supposed
+  bar (blurred bars have none; a figure's head/feet do) and
+  requires bar detail under 20% of band detail (was 35%). True
+  blurred/solid baked bars, including small ones, still trim.
+
 ## v0.3.21 — 2026-12-24
 
 - Locate / delete the showing picture: NOW SHOWING gains "Open in

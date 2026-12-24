@@ -35,8 +35,20 @@ public final class Letterbox {
     static final float SMALL_MIN_BAR_FRAC = 0.03f;
     static final float SMALL_MAX_TOTAL_FRAC = 0.22f;
     static final float SMALL_BAR_DETAIL_RATIO = 0.25f;
-    /** Bar mean detail must be below this fraction of band mean. */
-    static final float BAR_DETAIL_RATIO = 0.35f;
+    /** Bar mean detail must be below this fraction of band mean.
+     *  v0.3.22: tightened 0.35 -> 0.20. True baked bars are blurred
+     *  or solid, so at tiny-decode scale their detail is near zero
+     *  (Doctor Aphra bars ~3% of band). A full-body figure on a
+     *  solid backdrop (symbiote Spider-Man, 2026-12-24) has head
+     *  and legs in the "bars" at ~27-44% of torso detail — scene
+     *  background, not padding — and must not be trimmed. */
+    static final float BAR_DETAIL_RATIO = 0.20f;
+    /** v0.3.22: a second sharp run outside the band at least this
+     *  fraction of height (min 4 rows) vetoes detection. Blurred
+     *  bars contain no sharp run; a figure's head/eyes and feet
+     *  are sharp runs separated from the torso band by low-detail
+     *  neck/legs. Rejecting is the safe direction: no trim. */
+    static final float OUTSIDE_RUN_FRAC = 0.02f;
     /** Band (width / band height) must be at least this wide. */
     static final float MIN_BAND_ASPECT = 0.85f;
 
@@ -70,21 +82,34 @@ public final class Letterbox {
         float thresh = Math.max(1.6f, 0.30f * p90);
         int gapTol = Math.max(2, h / 50);
         int bestTop = -1, bestBottom = -1, runTop = -1, lastSharp = -1;
+        // v0.3.22: remember every sharp run, not just the longest.
+        // Sharp content in a supposed bar (a figure's head, feet)
+        // means the "bar" is scene, and trimming would crop it.
+        java.util.List<int[]> runs = new java.util.ArrayList<>();
         for (int y = 0; y < h; y++) {
             if (sm[y] >= thresh) {
                 if (runTop < 0) runTop = y;
                 lastSharp = y;
             } else if (runTop >= 0 && y - lastSharp > gapTol) {
+                runs.add(new int[]{runTop, lastSharp});
                 if (bestTop < 0 || lastSharp - runTop > bestBottom - bestTop) {
                     bestTop = runTop; bestBottom = lastSharp;
                 }
                 runTop = -1; lastSharp = -1;
             }
         }
-        if (runTop >= 0 && (bestTop < 0 || lastSharp - runTop > bestBottom - bestTop)) {
-            bestTop = runTop; bestBottom = lastSharp;
+        if (runTop >= 0) {
+            runs.add(new int[]{runTop, lastSharp});
+            if (bestTop < 0 || lastSharp - runTop > bestBottom - bestTop) {
+                bestTop = runTop; bestBottom = lastSharp;
+            }
         }
         if (bestTop < 0) return null;
+        int minOutsideRun = Math.max(4, (int) Math.ceil(h * OUTSIDE_RUN_FRAC));
+        for (int[] run : runs) {
+            if (run[0] == bestTop && run[1] == bestBottom) continue;
+            if (run[1] - run[0] + 1 >= minOutsideRun) return null;
+        }
         int bandH = bestBottom - bestTop + 1;
         int topBar = bestTop, bottomBar = h - 1 - bestBottom;
         boolean bigBars = topBar >= h * MIN_BAR_FRAC
