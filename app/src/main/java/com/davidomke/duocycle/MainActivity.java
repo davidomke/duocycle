@@ -1,7 +1,11 @@
 package com.davidomke.duocycle;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Dialog;
+import android.content.ActivityNotFoundException;
+import android.content.UriPermission;
+import android.provider.DocumentsContract;
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
 import android.app.WallpaperManager;
@@ -106,6 +110,9 @@ public class MainActivity extends Activity {
     private int lastSeenIndex = -1;
     private int lastSeenPhase = -1;
     private String lastSeenFavState = "";
+    // Delete tapped while the folder grant was read-only: after the
+    // re-pick grants write, reopen the delete confirm (v0.3.21).
+    private boolean pendingDeleteAfterPick = false;
 
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private final Runnable refreshTick = new Runnable() {
@@ -417,6 +424,31 @@ public class MainActivity extends Activity {
         });
         prevNextRow.addView(next);
         now.addView(prevNextRow);
+        // Locate / delete the showing picture (v0.3.21).
+        LinearLayout locateRow = new LinearLayout(this);
+        locateRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button openFiles = button("Open in Files", false);
+        openFiles.setTextSize(16);
+        LinearLayout.LayoutParams openLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        openLp.setMargins(0, dp(2), dp(4), dp(6));
+        openFiles.setLayoutParams(openLp);
+        openFiles.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openCurrentInFiles(); }
+        });
+        locateRow.addView(openFiles);
+        Button deletePic = button("Delete picture", false);
+        deletePic.setTextSize(16);
+        deletePic.setTextColor(Color.rgb(255, 150, 150));
+        LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        delLp.setMargins(dp(4), dp(2), 0, dp(6));
+        deletePic.setLayoutParams(delLp);
+        deletePic.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { confirmDeleteCurrent(); }
+        });
+        locateRow.addView(deletePic);
+        now.addView(locateRow);
         root.addView(now);
 
         // ---- Folder ----
@@ -1215,10 +1247,204 @@ public class MainActivity extends Activity {
         return "  " + s.replace("\n", "\n  ") + "\n";
     }
 
-    // ---------------- actions (unchanged from 20261219-2033) ----------------
+    // ---------------- locate / delete current picture (v0.3.21) ----------------
+    /** Open the showing picture in the Files app (or any image viewer),
+     *  falling back to opening its parent folder so it can be found
+     *  and deleted there. */
+    private void openCurrentInFiles() {
+        Store.Entry cur = Store.currentEntry(this);
+        String uri = Store.widgetActiveUri(this);
+        if (cur == null || !DeletePolicy.isDocumentUri(uri)) {
+            toast("Pick a wallpaper folder first — the bundled samples "
+                    + "don't live in Files");
+            return;
+        }
+        Intent view = new Intent(Intent.ACTION_VIEW);
+        view.setDataAndType(Uri.parse(uri), "image/*");
+        view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivity(view);
+            Store.log(this, "open in Files: " + cur.prefix);
+            return;
+        } catch (ActivityNotFoundException e) {
+            Store.log(this, "no image viewer for " + cur.prefix
+                    + ", falling back to parent folder: " + e);
+        } catch (Exception e) {
+            Store.log(this, "open in Files failed for " + cur.prefix + ": " + e);
+        }
+        // Fallback: open the parent folder in the system picker/Files
+        // at the picture's location.
+        try {
+            String folder = Store.prefs(this).getString("folderUri", "");
+            String docId = DocumentsContract.getDocumentId(Uri.parse(uri));
+            String parentId = DeletePolicy.parentDocumentId(docId);
+            if (folder != null && !folder.isEmpty() && parentId != null) {
+                Uri parent = DocumentsContract.buildDocumentUriUsingTree(
+                        Uri.parse(folder), parentId);
+                Intent tree = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                tree.putExtra(DocumentsContract.EXTRA_INITIAL_URI, parent);
+                tree.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                startActivity(tree);
+                return;
+            }
+        } catch (Exception e) {
+            Store.log(this, "parent-folder fallback failed: " + e);
+        }
+        toast("Couldn't open Files for this picture");
+    }
+
+    /** True when the persisted folder grant includes write (needed to
+     *  delete). Folders picked before v0.3.21 are read-only. */
+    private boolean folderGrantWritable() {
+        String folder = Store.prefs(this).getString("folderUri", "");
+        if (folder == null || folder.isEmpty()) return false;
+        for (UriPermission p : getContentResolver().getPersistedUriPermissions()) {
+            if (folder.equals(p.getUri().toString())) {
+                return p.isWritePermission();
+            }
+        }
+        return false;
+    }
+
+    private void confirmDeleteCurrent() {
+        final Store.Entry cur = Store.currentEntry(this);
+        if (cur == null) {
+            toast("Nothing is showing");
+            return;
+        }
+        final java.util.List<String> files = DeletePolicy.filesFor(
+                cur.singleUri, cur.topUri, cur.bottomUri);
+        if (files.isEmpty()) {
+            toast("Pick a wallpaper folder first — the bundled samples "
+                    + "can't be deleted");
+            return;
+        }
+        if (!folderGrantWritable()) {
+            // Read-only grant from an older pick: one re-pick of the
+            // same folder upgrades it; position/history are preserved.
+            new AlertDialog.Builder(this)
+                    .setTitle("One-time folder re-pick")
+                    .setMessage("Your wallpaper folder was picked "
+                            + "read-only, so DuoCycle can't delete from "
+                            + "it yet. Re-pick the same folder once to "
+                            + "grant write access — your place, stars "
+                            + "and history are kept. Or use \"Open in "
+                            + "Files\" and delete it there.")
+                    .setPositiveButton("Re-pick folder",
+                            new android.content.DialogInterface.OnClickListener() {
+                        @Override public void onClick(
+                                android.content.DialogInterface d, int w) {
+                            pendingDeleteAfterPick = true;
+                            pickFolder();
+                        }
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Delete picture?")
+                .setMessage(DeletePolicy.confirmMessage(
+                        prettyName(cur.displayName()), files.size()))
+                .setPositiveButton("Delete",
+                        new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(
+                            android.content.DialogInterface d, int w) {
+                        deleteCurrent(cur, files);
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Delete the entry's file(s) off-thread, then rescan preserving
+     *  cycle state and land on the following picture. */
+    private void deleteCurrent(final Store.Entry cur,
+                               final java.util.List<String> files) {
+        final int oldIndex = Store.currentIndex(this);
+        final String folder = Store.prefs(this).getString("folderUri", "");
+        toast("Deleting…");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                int deleted = 0;
+                String failure = null;
+                for (String f : files) {
+                    try {
+                        if (DocumentsContract.deleteDocument(
+                                getContentResolver(), Uri.parse(f))) {
+                            deleted++;
+                        } else if (failure == null) {
+                            failure = "provider refused";
+                        }
+                    } catch (Exception e) {
+                        if (failure == null) failure = String.valueOf(e);
+                        Store.log(MainActivity.this,
+                                "delete failed " + f + ": " + e);
+                    }
+                }
+                Store.log(MainActivity.this, "delete " + cur.prefix + ": "
+                        + deleted + "/" + files.size() + " file(s)"
+                        + (failure != null ? " failure=" + failure : ""));
+                if (deleted == 0) {
+                    final String why = failure;
+                    uiHandler.post(new Runnable() {
+                        @Override public void run() {
+                            toast("Couldn't delete (" + why + "). "
+                                    + "Try \"Open in Files\" and delete "
+                                    + "it there.");
+                        }
+                    });
+                    return;
+                }
+                Store.clearStarExclude(MainActivity.this, cur.prefix);
+                // Rescan so the deleted entry leaves the cycle; the
+                // preserving resave remaps history/resume by prefix.
+                Scanner.ScanResult res = (folder == null || folder.isEmpty())
+                        ? null : Scanner.scan(MainActivity.this, Uri.parse(folder));
+                if (res != null) {
+                    Store.resaveEntriesPreservingState(MainActivity.this, res.entries);
+                }
+                java.util.List<Store.Entry> entries =
+                        Store.loadEntries(MainActivity.this);
+                int idx = DeletePolicy.indexAfterDelete(oldIndex, entries.size());
+                Store.prefs(MainActivity.this).edit()
+                        .putInt("currentIndex", Math.max(idx, 0))
+                        .putInt("phase", 0)
+                        .commit();
+                Store.rescheduleCurrent(MainActivity.this, "picture deleted");
+                final int deletedCount = deleted;
+                final int totalFiles = files.size();
+                uiHandler.post(new Runnable() {
+                    @Override public void run() {
+                        DuoWallpaperService.redrawAll("delete");
+                        WidgetProvider.updateAll(MainActivity.this);
+                        Store.Entry now = Store.currentEntry(MainActivity.this);
+                        toast(deletedCount == totalFiles
+                                ? "Deleted " + prettyName(cur.displayName())
+                                        + (now != null
+                                                ? " — now showing "
+                                                        + prettyName(now.displayName())
+                                                : " — folder is empty")
+                                : "Deleted " + deletedCount + " of "
+                                        + totalFiles + " files for "
+                                        + prettyName(cur.displayName())
+                                        + " — check Files for the rest");
+                        refreshAll();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    // ---------------- actions ----------------
     private void pickFolder() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        // Write too (v0.3.21): delete needs it; read-only picks from
+        // older builds are upgraded by re-picking the same folder.
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         try {
             startActivityForResult(i, REQ_FOLDER);
@@ -1239,19 +1465,34 @@ public class MainActivity extends Activity {
         final Uri tree = data.getData();
         if (tree == null) return;
         try {
-            getContentResolver().takePersistableUriPermission(tree,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            int take = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            if (take == 0) take = Intent.FLAG_GRANT_READ_URI_PERMISSION;
+            getContentResolver().takePersistableUriPermission(tree, take);
+            Store.log(this, "persisted folder grant flags=" + take
+                    + " writable=" + ((take
+                            & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0));
         } catch (Exception e) {
             Store.log(this, "takePersistableUriPermission failed: " + e);
         }
         String name = tree.getLastPathSegment();
+        String previousFolder = Store.prefs(this).getString("folderUri", "");
+        boolean sameFolder = tree.toString().equals(previousFolder);
         Store.prefs(this).edit()
                 .putString("folderUri", tree.toString())
                 .putString("folderName", name != null ? name : tree.toString())
-                .putInt("currentIndex", 0).putInt("phase", 0)
                 .apply();
-        Store.log(this, "folder picked: " + tree);
-        scanAsync(tree);
+        Store.log(this, "folder picked: " + tree
+                + (sameFolder ? " (same folder — preserving cycle state)" : ""));
+        if (sameFolder) {
+            // Re-pick (e.g. upgrading a read-only grant for delete):
+            // rescan without resetting position/history/stars.
+            rescanPreservingAsync(tree);
+        } else {
+            Store.prefs(this).edit()
+                    .putInt("currentIndex", 0).putInt("phase", 0).apply();
+            scanAsync(tree);
+        }
     }
 
     private void rescanFolder() {
@@ -1332,6 +1573,32 @@ public class MainActivity extends Activity {
                         DuoWallpaperService.redrawAll("scan");
                         WidgetProvider.updateAll(MainActivity.this);
                         refreshAll();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /** Same-folder re-pick rescan (v0.3.21): preserving, and if the
+     *  re-pick was to grant write for a delete, reopen that confirm. */
+    private void rescanPreservingAsync(final Uri tree) {
+        toast("Scanning folder…");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final Scanner.ScanResult res = Scanner.scan(MainActivity.this, tree);
+                if (!res.entries.isEmpty()) {
+                    Store.resaveEntriesPreservingState(MainActivity.this, res.entries);
+                }
+                uiHandler.post(new Runnable() {
+                    @Override public void run() {
+                        toast("Found " + res.summary);
+                        DuoWallpaperService.redrawAll("rescan");
+                        WidgetProvider.updateAll(MainActivity.this);
+                        refreshAll();
+                        if (pendingDeleteAfterPick) {
+                            pendingDeleteAfterPick = false;
+                            confirmDeleteCurrent();
+                        }
                     }
                 });
             }

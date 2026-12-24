@@ -547,6 +547,20 @@ public final class Store {
         }
     }
 
+    /** Drop star + exclude for a deleted entry (v0.3.21), so a future
+     *  file reusing the name doesn't inherit them. */
+    public static synchronized void clearStarExclude(Context c, String prefix) {
+        if (prefix == null) return;
+        Set<String> stars = favoriteKeys(c);
+        Set<String> excluded = excludedKeys(c);
+        boolean changed = stars.remove(prefix) | excluded.remove(prefix);
+        if (changed) {
+            prefs(c).edit().putStringSet("favoriteKeys", stars)
+                    .putStringSet("excludedKeys", excluded).commit();
+            log(c, "cleared star/exclude for deleted entry: " + prefix);
+        }
+    }
+
     public static final class FavCounts {
         public int total, starred, auto, boosted, excluded;
     }

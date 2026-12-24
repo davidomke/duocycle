@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.3.21 — 2026-12-24
+
+- Locate / delete the showing picture: NOW SHOWING gains "Open in
+  Files" (ACTION_VIEW on the SAF document, falling back to opening
+  the parent folder) and "Delete picture" with a confirm dialog —
+  a matched pair deletes both top and bottom files. After deleting,
+  the folder rescans preserving cycle state, the following picture
+  shows, and the deleted entry's star/exclude are cleared.
+- Folder picks now request write access too. Folders picked by
+  older builds are read-only, so the first delete offers a one-time
+  re-pick of the same folder; a same-folder re-pick now rescans
+  preserving position/history/stars instead of resetting the cycle,
+  then reopens the delete confirm.
+
 ## v0.3.20 — 2026-12-23
 
 - Separate cycle timers: "Favorites stay" (5/15/30/60/120 min)

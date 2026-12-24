@@ -1,7 +1,15 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: v0.3.20, github.com/davidomke/duocycle
+Status: v0.3.21, github.com/davidomke/duocycle
+  - LOCATE / DELETE (v0.3.21): NOW SHOWING gains "Open in Files"
+    (opens the showing picture, or its parent folder if no viewer
+    handles it) and "Delete picture" (confirm first; a matched pair
+    deletes BOTH top and bottom files). After deleting, the cycle
+    rescans and lands on the following picture; its star/exclude are
+    cleared. Folders picked before this build are read-only, so the
+    first delete asks for a one-time re-pick of the same folder to
+    grant write access — place, stars and history are preserved.
   - SEPARATE TIMERS (v0.3.20): the CYCLE card now has two timers —
     "Favorites stay" (5/15/30/60/120 min) for starred and
     priority-name pictures, and "Everything else" (1/5/15/30/60)

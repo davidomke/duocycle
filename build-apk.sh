@@ -13,7 +13,7 @@ AJAR="$SDK/platforms/android-35/android.jar"
 APP=app/src/main
 B=build
 STAMP="$(TZ=America/Detroit date +%Y%m%d-%H%M)"
-VERSION="0.3.20"
+VERSION="0.3.21"
 VERSION_NAME="$VERSION-$STAMP"
 VERSION_CODE="$(TZ=America/Detroit date +%s)"
 VERSION_CODE=$((VERSION_CODE / 60))   # epoch minutes, monotonic
@@ -103,6 +103,10 @@ echo "== colour-harmony test (collage fallback pairing by hue/brightness) =="
 javac -encoding UTF-8 -d "$B/test" \
   "$APP/java/com/davidomke/duocycle/ColorHarmony.java" tools/ColorHarmonyTest.java
 java -cp "$B/test" ColorHarmonyTest
+echo "== delete-policy test (locate/delete files, parent id, index after delete) =="
+javac -encoding UTF-8 -d "$B/test" \
+  "$APP/java/com/davidomke/duocycle/DeletePolicy.java" tools/DeletePolicyTest.java
+java -cp "$B/test" DeletePolicyTest
 echo "== letterbox test (baked-in blurred bars trimmed for Top/Collage) =="
 javac -encoding UTF-8 -d "$B/test" \
   "$APP/java/com/davidomke/duocycle/Letterbox.java" tools/LetterboxTest.java
