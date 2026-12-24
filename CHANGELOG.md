@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.3.23 — 2026-12-24
+
+- Letterbox false-positive fix 2: a bright subject centred in a
+  dark scene (original-Xbox green orb on near-black) was still
+  trimmed — its empty dark background is indistinguishable from
+  baked bars by row detail alone, with no sharp run to veto.
+  Detection now requires positive baked-padding evidence per bar:
+  solid near-black/near-white uniform fill, or blurred fill whose
+  mean colour tracks the band's mean colour (or nearest band edge
+  strip) at 0.35x-1.25x magnitude with matching hue direction, so
+  darkened blurred fill still counts. The Xbox bars measured
+  ~0.15x the band mean magnitude with high luminance variance —
+  scene background, not padding — and no longer trim. True
+  blurred/solid baked bars, including small ones, still trim.
+
 ## v0.3.22 — 2026-12-24
 
 - Letterbox false-positive fix: a full-body figure on a solid

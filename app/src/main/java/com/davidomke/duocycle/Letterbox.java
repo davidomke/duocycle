@@ -17,7 +17,24 @@ import java.util.Arrays;
  * call it letterboxed when BOTH bars are substantial, both are much
  * lower-detail than the band, and the band itself is wide — so an
  * ordinary portrait photo (sky, bokeh, plain backdrop on one side)
- * is not cropped. Pure logic on a luminance array: unit-testable.
+ * is not cropped.
+ *
+ * v0.3.23: low detail alone is NOT enough. A bright subject centred
+ * in a dark scene (original-Xbox green orb on near-black, found
+ * 2026-12-24) has genuinely empty bars with no sharp run to veto,
+ * yet trimming crops the scene. So each bar must also carry
+ * POSITIVE evidence it is baked padding:
+ *   (a) solid near-black / near-white uniform fill, or
+ *   (b) blurred fill: the bar's mean colour matches the band's
+ *       mean colour (or the band's nearest edge strip, for
+ *       edge-replicate fill) in hue direction, at 0.35x..1.25x
+ *       magnitude — blurred fill is derived from the same picture,
+ *       possibly darkened, so its mean tracks the picture's mean.
+ * The Xbox bars measured mean RGB ~(9,31,5)/(13,38,9) against a
+ * band mean of ~(136,175,37): magnitude ratio ~0.15, far below any
+ * darkened-blur factor, and lum std 13-33, far from solid. Dark
+ * scene background around a bright subject therefore never trims.
+ * Pure logic on a packed-RGB array: unit-testable.
  */
 public final class Letterbox {
     private Letterbox() {}
@@ -51,15 +68,40 @@ public final class Letterbox {
     static final float OUTSIDE_RUN_FRAC = 0.02f;
     /** Band (width / band height) must be at least this wide. */
     static final float MIN_BAND_ASPECT = 0.85f;
+    /** v0.3.23 positive evidence (a): solid fill. Mean luminance at
+     *  most SOLID_BLACK_MAX (or at least SOLID_WHITE_MIN) with lum
+     *  std at most SOLID_MAX_STD. JPEG solid bars at tiny-decode
+     *  scale sit within a few levels of pure; scene background
+     *  (Xbox orb) measured mean 16-27 with std 13-33. */
+    static final float SOLID_BLACK_MAX = 16f;
+    static final float SOLID_WHITE_MIN = 240f;
+    static final float SOLID_MAX_STD = 6f;
+    /** v0.3.23 positive evidence (b): blurred fill. Bar mean-colour
+     *  magnitude must be BLUR_MIN_RATIO..BLUR_MAX_RATIO of the band
+     *  (or nearest edge strip) mean magnitude, with cosine
+     *  similarity at least BLUR_MIN_COSINE. Darkened blurred fill
+     *  is typically 0.5x-1.0x; dark scene background around a
+     *  bright subject measured ~0.15x. */
+    static final float BLUR_MIN_RATIO = 0.35f;
+    static final float BLUR_MAX_RATIO = 1.25f;
+    static final float BLUR_MIN_COSINE = 0.90f;
+    /** Reference mean too dark to judge hue/ratio against. */
+    static final float BLUR_MIN_REF_MAG = 30f;
 
     /**
      * Returns {topPermille, bottomPermille} — the sharp band's top and
      * bottom edges as permille of image height — or null when no
-     * baked letterbox is confidently present. lum is row-major
-     * luminance 0..255, length w*h.
+     * baked letterbox is confidently present. px is row-major packed
+     * ARGB (alpha ignored), length w*h.
      */
-    public static int[] detectBand(int[] lum, int w, int h) {
-        if (lum == null || w < 16 || h < 32 || (long) w * h > lum.length) return null;
+    public static int[] detectBandRgb(int[] px, int w, int h) {
+        if (px == null || w < 16 || h < 32 || (long) w * h > px.length) return null;
+        int[] lum = new int[w * h];
+        for (int i = 0; i < lum.length; i++) {
+            int c = px[i];
+            lum[i] = (((c >> 16) & 0xff) * 299 + ((c >> 8) & 0xff) * 587
+                    + (c & 0xff) * 114) / 1000;
+        }
         float[] detail = new float[h];
         for (int y = 0; y < h; y++) {
             long sum = 0;
@@ -127,7 +169,78 @@ public final class Letterbox {
                 ? SMALL_BAR_DETAIL_RATIO : BAR_DETAIL_RATIO;
         if (mean(sm, 0, bestTop - 1) > bandMean * ratio) return null;
         if (mean(sm, bestBottom + 1, h - 1) > bandMean * ratio) return null;
+        // v0.3.23: positive evidence per bar (see class doc). Low
+        // detail alone also describes dark scene background around
+        // a bright subject, which must never be trimmed.
+        int strip = Math.max(2, bandH / 10);
+        double[] bandCol = meanColor(px, w, bestTop, bestBottom);
+        double[] topEdge = meanColor(px, w, bestTop, bestTop + strip - 1);
+        double[] botEdge = meanColor(px, w, bestBottom - strip + 1, bestBottom);
+        if (!barEvidence(px, lum, w, 0, bestTop - 1, bandCol, topEdge)) return null;
+        if (!barEvidence(px, lum, w, bestBottom + 1, h - 1, bandCol, botEdge)) return null;
         return new int[]{bestTop * 1000 / h, (bestBottom + 1) * 1000 / h};
+    }
+
+    /** Luminance-only entry (gray RGB): kept for tests/callers
+     *  without colour. Hue evidence degenerates to magnitude
+     *  ratio, which still separates blurred fill from dark scene
+     *  background around a bright subject. */
+    public static int[] detectBand(int[] lum, int w, int h) {
+        if (lum == null || w < 16 || h < 32 || (long) w * h > lum.length) return null;
+        int[] px = new int[w * h];
+        for (int i = 0; i < px.length; i++) {
+            int v = Math.max(0, Math.min(255, lum[i]));
+            px[i] = (v << 16) | (v << 8) | v;
+        }
+        return detectBandRgb(px, w, h);
+    }
+
+    /** One bar carries baked-padding evidence: solid near-black /
+     *  near-white uniform fill, or blurred fill whose mean colour
+     *  tracks the band mean or nearest band edge strip. */
+    private static boolean barEvidence(int[] px, int[] lum, int w,
+                                       int from, int to,
+                                       double[] bandCol, double[] edgeCol) {
+        if (to < from) return false;
+        double sum = 0, sq = 0;
+        int n = 0;
+        for (int y = from; y <= to; y++) {
+            int base = y * w;
+            for (int x = 0; x < w; x++) {
+                double v = lum[base + x];
+                sum += v; sq += v * v; n++;
+            }
+        }
+        double mean = sum / n;
+        double std = Math.sqrt(Math.max(0, sq / n - mean * mean));
+        if ((mean <= SOLID_BLACK_MAX || mean >= SOLID_WHITE_MIN)
+                && std <= SOLID_MAX_STD) return true;
+        double[] barCol = meanColor(px, w, from, to);
+        return blurredMatch(barCol, bandCol) || blurredMatch(barCol, edgeCol);
+    }
+
+    private static boolean blurredMatch(double[] bar, double[] ref) {
+        double barMag = Math.sqrt(bar[0] * bar[0] + bar[1] * bar[1] + bar[2] * bar[2]);
+        double refMag = Math.sqrt(ref[0] * ref[0] + ref[1] * ref[1] + ref[2] * ref[2]);
+        if (refMag < BLUR_MIN_REF_MAG || barMag <= 0) return false;
+        double ratio = barMag / refMag;
+        if (ratio < BLUR_MIN_RATIO || ratio > BLUR_MAX_RATIO) return false;
+        double cosine = (bar[0] * ref[0] + bar[1] * ref[1] + bar[2] * ref[2])
+                / (barMag * refMag);
+        return cosine >= BLUR_MIN_COSINE;
+    }
+
+    private static double[] meanColor(int[] px, int w, int from, int to) {
+        double r = 0, g = 0, b = 0;
+        int n = 0;
+        for (int y = from; y <= to; y++) {
+            int base = y * w;
+            for (int x = 0; x < w; x++) {
+                int c = px[base + x];
+                r += (c >> 16) & 0xff; g += (c >> 8) & 0xff; b += c & 0xff; n++;
+            }
+        }
+        return new double[]{r / n, g / n, b / n};
     }
 
     private static float mean(float[] a, int from, int to) {

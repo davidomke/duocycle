@@ -54,6 +54,34 @@ public class LetterboxTest {
         return lum;
     }
 
+    static int rgb(int r, int g, int b) {
+        return (Math.max(0, Math.min(255, r)) << 16)
+                | (Math.max(0, Math.min(255, g)) << 8)
+                | Math.max(0, Math.min(255, b));
+    }
+
+    /** Colour canvas: smooth bars of barRgb (slight gradient),
+     *  noisy sharp band centred on bandRgb. */
+    static int[] colorCanvas(int w, int h, int bandTop, int bandBottom,
+                             int[] barRgb, int[] bandRgb, int noise, long seed) {
+        int[] px = new int[w * h];
+        Random r = new Random(seed);
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                if (y >= bandTop && y <= bandBottom) {
+                    px[y * w + x] = rgb(
+                            bandRgb[0] + r.nextInt(noise) - noise / 2,
+                            bandRgb[1] + r.nextInt(noise) - noise / 2,
+                            bandRgb[2] + r.nextInt(noise) - noise / 2);
+                } else {
+                    int d = (x * 12 / w) + (y * 8 / h) - 10;
+                    px[y * w + x] = rgb(barRgb[0] + d, barRgb[1] + d, barRgb[2] + d);
+                }
+            }
+        }
+        return px;
+    }
+
     public static void main(String[] args) {
         // Screenshot shape: band ~37%..64% of a portrait canvas.
         int[] band = Letterbox.detectBand(canvas(192, 416, 154, 266, 1), 192, 416);
@@ -106,7 +134,77 @@ public class LetterboxTest {
         ok(Letterbox.detectBand(marked, 192, 416) == null,
                 "sharp run inside bar vetoes trim");
 
+        // v0.3.23 regression: bright subject centred in a dark scene
+        // (original-Xbox green orb on near-black). Bars are truly
+        // empty dark background — no sharp run to veto — but their
+        // mean colour is ~0.15x the band's and lum std is high, so
+        // there is no baked-padding evidence. Must NOT trim.
+        ok(Letterbox.detectBandRgb(colorCanvas(128, 256, 70, 175,
+                        new int[]{8, 32, 6}, new int[]{120, 185, 35}, 160, 21),
+                        128, 256) == null,
+                "bright orb on dark scene untouched");
+
+        // Same shape, bars a touch brighter/greener: still scene.
+        ok(Letterbox.detectBandRgb(colorCanvas(128, 256, 60, 185,
+                        new int[]{14, 44, 12}, new int[]{135, 175, 37}, 170, 22),
+                        128, 256) == null,
+                "dark green scene background untouched");
+
+        // Doctor Aphra shape in colour: blurred fill darkened to
+        // ~0.55x the band mean, same hue direction -> trims.
+        int[] aphra = Letterbox.detectBandRgb(colorCanvas(192, 416, 154, 266,
+                new int[]{50, 77, 88}, new int[]{90, 140, 160}, 180, 23), 192, 416);
+        ok(aphra != null, "darkened blurred fill detected");
+        ok(Math.abs(aphra[0] - 370) <= 25, "aphra band top ~370, got " + aphra[0]);
+
+        // Blurred fill at full strength (mean == band mean) -> trims.
+        ok(Letterbox.detectBandRgb(colorCanvas(192, 416, 154, 266,
+                        new int[]{90, 140, 160}, new int[]{90, 140, 160}, 180, 24),
+                        192, 416) != null,
+                "full-strength blurred fill detected");
+
+        // Mario small bars in colour: small green blurred bars whose
+        // mean tracks the green pattern band -> trims (smart-zoom).
+        ok(Letterbox.detectBandRgb(colorCanvas(192, 416, 33, 395,
+                        new int[]{70, 150, 60}, new int[]{85, 170, 70}, 150, 25),
+                        192, 416) != null,
+                "small coloured blurred bars detected");
+
+        // Solid white bars -> trims.
+        int[] white = canvas(192, 416, 140, 276, 26);
+        for (int y = 0; y < 416; y++)
+            if (y < 140 || y > 276)
+                for (int x = 0; x < 192; x++) white[y * 192 + x] = 255;
+        ok(Letterbox.detectBand(white, 192, 416) != null, "solid white bars detected");
+
+        // Edge-replicate fill: top bar matches the band's bright top
+        // strip, not the (darker, bluer) band mean -> trims.
+        int[] edge = new int[192 * 416];
+        Random er = new Random(27);
+        for (int y = 0; y < 416; y++) {
+            for (int x = 0; x < 192; x++) {
+                if (y < 140) edge[y * 192 + x] = rgb(168, 168, 168);
+                else if (y <= 152) edge[y * 192 + x] = rgb(
+                        180 + er.nextInt(60) - 30, 180 + er.nextInt(60) - 30,
+                        180 + er.nextInt(60) - 30);
+                else if (y <= 276) edge[y * 192 + x] = rgb(
+                        40 + er.nextInt(80) - 40, 40 + er.nextInt(80) - 40,
+                        90 + er.nextInt(80) - 40);
+                else edge[y * 192 + x] = rgb(40, 40, 90);
+            }
+        }
+        ok(Letterbox.detectBandRgb(edge, 192, 416) != null,
+                "edge-replicate fill detected");
+
+        // Fill darkened past evidence (~0.2x band mean): too weak to
+        // call baked padding -> no trim (safe direction).
+        ok(Letterbox.detectBandRgb(colorCanvas(192, 416, 154, 266,
+                        new int[]{18, 28, 32}, new int[]{90, 140, 160}, 180, 28),
+                        192, 416) == null,
+                "over-darkened fill untouched");
+
         ok(Letterbox.detectBand(null, 192, 416) == null, "null safe");
+        ok(Letterbox.detectBandRgb(null, 192, 416) == null, "rgb null safe");
         ok(Letterbox.detectBand(new int[10], 192, 416) == null, "short array safe");
 
         System.out.println("LetterboxTest OK (" + checks + " checks)");

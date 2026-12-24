@@ -1,7 +1,16 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: v0.3.22, github.com/davidomke/duocycle
+Status: v0.3.23, github.com/davidomke/duocycle
+  - LETTERBOX FALSE-POSITIVE FIX 2 (v0.3.23): a bright subject
+    centred in a dark scene (original-Xbox green orb on near-black)
+    was still trimmed, because its empty dark background looks like
+    baked bars by detail alone. A bar now needs positive evidence
+    it is baked padding: solid near-black/near-white uniform fill,
+    or blurred fill whose mean colour tracks the picture band's
+    mean colour (darkened blurred fill still counts). Dark scene
+    background around a bright subject no longer trims; true
+    blurred/solid baked bars, including small ones, still do.
   - LETTERBOX FALSE-POSITIVE FIX (v0.3.22): a full-body figure
     on a solid backdrop (dark head/legs, bright torso) could be
     misread as a wide picture with baked blurred bars, trimming

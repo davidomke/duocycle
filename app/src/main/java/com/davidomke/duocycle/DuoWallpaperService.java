@@ -195,13 +195,12 @@ public class DuoWallpaperService extends WallpaperService {
                         && small.getConfig() != Bitmap.Config.HARDWARE) {
                     int[] px = new int[w * h];
                     small.getPixels(px, 0, w, 0, 0, w, h);
-                    int[] lum = new int[w * h];
-                    for (int i = 0; i < px.length; i++) {
-                        int c = px[i];
-                        lum[i] = (((c >> 16) & 0xff) * 299 + ((c >> 8) & 0xff) * 587
-                                + (c & 0xff) * 114) / 1000;
-                    }
-                    band = Letterbox.detectBand(lum, w, h);
+                    // v0.3.23: colour in — a bar needs positive
+                    // baked-padding evidence (solid fill, or mean
+                    // colour tracking the band), not just low
+                    // detail, so dark scene background around a
+                    // bright subject is never trimmed.
+                    band = Letterbox.detectBandRgb(px, w, h);
                 }
             }
         } catch (Throwable t) {
