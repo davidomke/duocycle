@@ -1,7 +1,18 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: v0.3.25, github.com/davidomke/duocycle
+Status: v0.3.26, github.com/davidomke/duocycle
+  - NOTIFICATION CONTROLS (v0.3.26): new NOTIFICATION CONTROLS
+    card with a "Prev / Next in notification shade" switch, OFF by
+    default. Turning it on asks for notification permission
+    (Android 13+, only from that tap) and posts one quiet ongoing
+    notification naming the current picture, with ‹ Prev, ★ and
+    Next › buttons and the next-change countdown. Tap the
+    notification to open DuoCycle. It updates on every picture
+    change, never makes a sound, hides the filename on the lock
+    screen, and removes itself if you switch wallpapers or flip
+    the switch off. Denying permission keeps it off, with the
+    Settings route explained on the card.
   - NEAR-MATCHING PORTRAIT FILLS (v0.3.25): Top/Collage contain
     only engages when a picture is meaningfully wider than the
     screen (containing would leave over ~28% spare). Portrait art

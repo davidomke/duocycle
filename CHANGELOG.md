@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.3.26 — 2026-12-24
+
+- Notification-shade controls: opt-in toggle (default off) in a new
+  NOTIFICATION CONTROLS card posts one quiet ongoing low-importance
+  notification naming the current picture, with Prev / Star / Next
+  actions and the next-change countdown; tapping it opens DuoCycle.
+  POST_NOTIFICATIONS is asked only when the toggle is tapped on
+  (Android 13+); denying keeps it off with the Settings route
+  explained on the card. Actions reuse the widget advance/previous/
+  star paths and repaint widgets + notification together. No
+  foreground service: the wallpaper service posts/cancels, every
+  change path refreshes via the widget update funnel, and the
+  notification removes itself when toggled off or when DuoCycle is
+  no longer the live wallpaper. Filename hidden on the lock screen
+  (generic public version). Diagnostics shows toggle/permission/
+  wallpaper state.
+
 ## v0.3.25 — 2026-12-24
 
 - Portrait-fit root fix: Top/Collage contain only engages when a

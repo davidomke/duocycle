@@ -8,6 +8,10 @@
          for the update check/download; DuoCycle has no other network use. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Notification-shade Prev/Star/Next controls (v0.3.26). Opt-in
+         toggle in the app, default off; runtime permission on
+         Android 13+ is asked only when the toggle is tapped on. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".DuoCycleApp"
@@ -70,6 +74,15 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_mini_info" />
+        </receiver>
+        <receiver
+            android:name=".NotificationControls$ControlReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.davidomke.duocycle.NOTIF_NEXT" />
+                <action android:name="com.davidomke.duocycle.NOTIF_PREV" />
+                <action android:name="com.davidomke.duocycle.NOTIF_FAV" />
+            </intent-filter>
         </receiver>
     </application>
 </manifest>

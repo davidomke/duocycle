@@ -336,6 +336,19 @@ public final class Store {
         lastRejectLogAt = now;
         log(c, "double-tap rejected: " + reason + extra);
     }
+    /**
+     * Notification-shade controls toggle (v0.3.26). Default OFF: an
+     * ongoing notification must be asked for, never sprung on the user.
+     * Turning it on asks for POST_NOTIFICATIONS (Android 13+) tap-only
+     * from the settings card; NotifyPolicy decides show/hide.
+     */
+    public static boolean notificationControls(Context c) {
+        return prefs(c).getBoolean("notificationControls", false);
+    }
+    public static void setNotificationControls(Context c, boolean on) {
+        prefs(c).edit().putBoolean("notificationControls", on).commit();
+        log(c, "notificationControls=" + on);
+    }
     public static boolean shuffle(Context c) { return prefs(c).getBoolean("shuffle", false); }
     public static int dimPercent(Context c) { return prefs(c).getInt("dimPercent", 15); }
     public static int singleSource(Context c) { return prefs(c).getInt("singleSource", SOURCE_TOP); }

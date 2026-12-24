@@ -21,6 +21,8 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.hardware.display.DisplayManager;
 import android.net.Uri;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -60,6 +62,7 @@ import java.util.Locale;
 public class MainActivity extends Activity {
     private static final int REQ_FOLDER = 42;
     private static final int REQ_PHOTO = 43;
+    private static final int REQ_NOTIF = 44;
 
     // Palette: deep indigo ground, teal -> purple accents (matches the packs).
     private static final int BG_TOP = Color.rgb(10, 26, 34);      // deep teal-night
@@ -94,6 +97,8 @@ public class MainActivity extends Activity {
     private Switch shuffleSwitch;
     private Switch doubleTapSwitch;
     private Switch autoFavSwitch;
+    private Switch notifSwitch;
+    private TextView notifStatusText;
     private Button favButton;
     private TextView favCountsText;
     private Button viewFavoritesButton;
@@ -151,6 +156,29 @@ public class MainActivity extends Activity {
     @Override protected void onPause() {
         uiHandler.removeCallbacks(refreshTick);
         super.onPause();
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode,
+            String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_NOTIF) return;
+        boolean granted = grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        Store.log(this, "POST_NOTIFICATIONS " + (granted ? "granted" : "denied"));
+        if (granted) {
+            NotificationControls.refresh(this);
+            toast(NotificationControls.decision(this) == NotifyPolicy.SHOW
+                    ? "Notification controls on — check your shade"
+                    : "Notifications allowed");
+        } else {
+            // Keep the toggle honest: no permission, no notification.
+            // Status text explains the Settings route; tapping the
+            // switch on again re-asks where Android still allows it.
+            Store.setNotificationControls(this, false);
+            NotificationControls.cancel(this);
+            toast("No notification permission — controls stay off");
+        }
+        refreshAll();
     }
 
     private int dp(float v) { return Math.round(v * density); }
@@ -770,6 +798,63 @@ public class MainActivity extends Activity {
         widget.addView(resetWidget);
         root.addView(widget);
 
+        // ---- Notification controls (v0.3.26) ----
+        LinearLayout notif = card();
+        notif.addView(eyebrow("NOTIFICATION CONTROLS"));
+        addSpace(notif, 6);
+        LinearLayout notifRow = new LinearLayout(this);
+        notifRow.setOrientation(LinearLayout.HORIZONTAL);
+        notifRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout notifLabels = new LinearLayout(this);
+        notifLabels.setOrientation(LinearLayout.VERTICAL);
+        notifLabels.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        notifLabels.addView(text("Prev / Next in notification shade", 16.5f, TEXT, true));
+        notifLabels.addView(text(
+                "One quiet ongoing notification naming the current picture, "
+                        + "with ‹ Prev, ★ and Next › buttons. It never makes "
+                        + "a sound, and it goes away if you switch wallpapers. "
+                        + "Off unless you turn it on.",
+                13.5f, MUTED, false));
+        notifRow.addView(notifLabels);
+        notifSwitch = new Switch(this);
+        notifSwitch.setShowText(false);
+        notifSwitch.setThumbTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{Color.WHITE, Color.rgb(190, 195, 215)}));
+        notifSwitch.setTrackTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{PURPLE, Color.rgb(70, 64, 100)}));
+        notifSwitch.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean nowOn = notifSwitch.isChecked();
+                Store.setNotificationControls(MainActivity.this, nowOn);
+                if (!nowOn) {
+                    NotificationControls.cancel(MainActivity.this);
+                    toast("Notification controls off");
+                } else if (NotifyPolicy.needsRuntimePermission(Build.VERSION.SDK_INT)
+                        && !NotificationControls.permissionOk(MainActivity.this)) {
+                    // Tap-only permission ask: only ever from this switch.
+                    requestPermissions(
+                            new String[]{"android.permission.POST_NOTIFICATIONS"},
+                            REQ_NOTIF);
+                } else {
+                    NotificationControls.refresh(MainActivity.this);
+                    toast(NotificationControls.decision(MainActivity.this)
+                                    == NotifyPolicy.SHOW
+                            ? "Notification controls on — check your shade"
+                            : "Notification controls on");
+                }
+                refreshAll();
+            }
+        });
+        notifRow.addView(notifSwitch);
+        notif.addView(notifRow);
+        addSpace(notif, 6);
+        notifStatusText = text("", 13.5f, MUTED, false);
+        notif.addView(notifStatusText);
+        root.addView(notif);
+
         // ---- Updates ----
         LinearLayout updates = card();
         updates.addView(eyebrow("UPDATES"));
@@ -1124,6 +1209,11 @@ public class MainActivity extends Activity {
             }
         }
         if (autoFavSwitch != null) autoFavSwitch.setChecked(Store.autoFavorites(this));
+        if (notifSwitch != null)
+            notifSwitch.setChecked(Store.notificationControls(this));
+        if (notifStatusText != null)
+            notifStatusText.setText(NotifyPolicy.statusLine(
+                    NotificationControls.decision(this)));
         if (priorityNamesInput != null && !priorityNamesInput.hasFocus()) {
             priorityNamesInput.setText(Store.priorityNamesText(this));
         }
@@ -1180,6 +1270,13 @@ public class MainActivity extends Activity {
           .append(Store.currentIsFavorite(this) ? "a favorite" : "not a favorite")
           .append(" (scheduled ").append(Store.scheduledIntervalMin(this))
           .append(" min)\n");
+        sb.append("Notification controls: ")
+          .append(Store.notificationControls(this) ? "ON" : "OFF")
+          .append(" (permission ")
+          .append(NotificationControls.permissionOk(this) ? "granted" : "not granted")
+          .append(", wallpaper is DuoCycle: ")
+          .append(NotificationControls.wallpaperIsOurs(this) ? "yes" : "no")
+          .append(")\n");
         sb.append("Portrait fit (single screen): ")
           .append(PortraitLayout.fitLabel(Store.portraitFit(this))).append("\n");
         String lastDraw = Store.lastDraw(this);

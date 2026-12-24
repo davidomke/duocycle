@@ -52,10 +52,16 @@ public class DuoWallpaperService extends WallpaperService {
         };
         Store.prefs(this).registerOnSharedPreferenceChangeListener(prefListener);
         scheduleTick();
+        // v0.3.26: (re)post shade controls after engine/service restart
+        // (install-over included) if the toggle is on.
+        NotificationControls.refresh(this);
     }
 
     @Override public void onDestroy() {
         Store.log(this, "service onDestroy");
+        // Wallpaper switched away / service ending: no stale controls.
+        // A plain restart reposts from onCreate above.
+        NotificationControls.cancel(this);
         if (handler != null) handler.removeCallbacks(tick);
         if (prefListener != null)
             Store.prefs(this).unregisterOnSharedPreferenceChangeListener(prefListener);

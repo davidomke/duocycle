@@ -156,6 +156,9 @@ public class WidgetProvider extends AppWidgetProvider {
             Store.log(ctx, "widget updateAll failed: " + Log.getStackTraceString(t));
         }
         MiniWidgetProvider.updateMini(ctx);
+        // v0.3.26: every change path funnels here, so the notification
+        // shade controls (if enabled) always name the showing picture.
+        NotificationControls.refresh(ctx);
         scheduleTick(ctx);
     }
 
