@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.3.25 — 2026-12-24
+
+- Portrait-fit root fix: Top/Collage contain only engages when a
+  picture is meaningfully wider than the screen (containing would
+  leave over ~28% spare). Near-matching portrait art (e.g. aspect
+  0.56 on a 0.45 phone, ~20% spare) was being pushed up with
+  gradient below in Top mode even though centre-crop fill is
+  perfect; it now always fills, whatever Portrait fit says.
+  Smart zoom (<=18% spare) unchanged; square/landscape pictures
+  and trimmed wide baked bands still Top/Collage. Diagnostics
+  "Last draw" shows effective=fillPortrait spare=N%.
+
 ## v0.3.24 — 2026-12-24
 
 - Adaptive backdrop: Top/Collage spare screen no longer always

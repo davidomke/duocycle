@@ -589,6 +589,23 @@ public class DuoWallpaperService extends WallpaperService {
                     : bounds[1];
             float spare = PortraitLayout.containSpareFraction(
                     effW, effH, width, height);
+            // Near-matching portrait (v0.3.25): spare 18-28% fills
+            // outright too — Top was pushing aspect-matching art up
+            // with gradient below. Trimmed band aspect decides here,
+            // so a wide baked band still contains.
+            if (!PortraitLayout.smartZoom(effW, effH, width, height)
+                    && PortraitLayout.fillPortrait(effW, effH, width, height)) {
+                f.main = Img.decode(ctx, uri, width, height);
+                if (f.main == null) { f.info = imgDesc + " effective=decode-failed"; return null; }
+                if (band != null) f.mainSrc = srcRect(f.main, band);
+                f.effectiveFit = PortraitLayout.FIT_CENTER;
+                f.info = imgDesc
+                        + (band != null ? " bakedBars=trimmed band=" + band[0] / 10
+                                + "-" + band[1] / 10 + "%" : "")
+                        + " effective=fillPortrait spare="
+                        + Math.round(spare * 100) + "%";
+                return f;
+            }
             if (PortraitLayout.smartZoom(effW, effH, width, height)) {
                 f.main = Img.decode(ctx, uri, width, height);
                 if (f.main == null) { f.info = imgDesc + " effective=decode-failed"; return null; }

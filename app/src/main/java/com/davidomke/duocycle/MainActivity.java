@@ -670,8 +670,9 @@ public class MainActivity extends Activity {
                 + "photo up high with gradient below, and Collage pairs it with the "
                 + "next wide or square picture in your folder, stacked. Pictures "
                 + "with blurred bars baked into the file are trimmed to the sharp "
-                + "band first. True portrait photos that already fill the screen "
-                + "are untouched either way.",
+                + "band first. Portrait pictures whose shape is close to the "
+                + "screen's always fill it, whatever this setting says — Top and "
+                + "Collage only engage for meaningfully wider pictures.",
                 14.5f, MUTED, false));
         addSpace(single, 6);
         fitRow = chipRow();

@@ -1,7 +1,14 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: v0.3.24, github.com/davidomke/duocycle
+Status: v0.3.25, github.com/davidomke/duocycle
+  - NEAR-MATCHING PORTRAIT FILLS (v0.3.25): Top/Collage contain
+    only engages when a picture is meaningfully wider than the
+    screen (containing would leave over ~28% spare). Portrait art
+    close to the screen's shape always centre-crop fills instead
+    of being pushed up with gradient below. Diagnostics "Last
+    draw" shows effective=fillPortrait. Square/landscape pictures
+    and trimmed wide baked bands still Top/Collage as before.
   - ADAPTIVE BACKDROP (v0.3.24): Top/Collage spare screen no
     longer always uses the fixed teal-purple gradient, which seamed
     hard against white-background product shots. The backdrop is

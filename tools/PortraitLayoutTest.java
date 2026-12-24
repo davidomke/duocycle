@@ -32,6 +32,35 @@ public class PortraitLayoutTest {
                 "16:9 photo leaves space on portrait phone");
         ok(PortraitLayout.leavesVerticalSpace(1000, 1000, 1080, 2400),
                 "square photo leaves space on portrait phone");
+        // Near-matching portrait (v0.3.25): Mandalorian-shape art
+        // aspect 0.56 on 0.45 screen, ~20% spare -> fills, no Top.
+        ok(!PortraitLayout.leavesVerticalSpace(1008, 1800, 1080, 2400),
+                "near-matching portrait does not contain");
+        ok(PortraitLayout.fillPortrait(1008, 1800, 1080, 2400),
+                "near-matching portrait fills");
+        // Boundary: exactly 28% spare fills, just over contains.
+        // imgAspect = 0.45/(1-0.28) = 0.625 -> 1000x1600.
+        ok(!PortraitLayout.leavesVerticalSpace(1000, 1600, 1080, 2400),
+                "28% spare boundary fills");
+        ok(PortraitLayout.fillPortrait(1000, 1600, 1080, 2400),
+                "28% spare fillPortrait");
+        ok(PortraitLayout.leavesVerticalSpace(1010, 1600, 1080, 2400),
+                "over 28% spare contains");
+        ok(!PortraitLayout.fillPortrait(1010, 1600, 1080, 2400),
+                "over 28% spare no fillPortrait");
+        // Square / landscape still contain; exact/taller fill.
+        ok(!PortraitLayout.fillPortrait(1000, 1000, 1080, 2400),
+                "square contains not fill");
+        ok(!PortraitLayout.fillPortrait(1920, 1080, 1080, 2400),
+                "landscape contains not fill");
+        ok(PortraitLayout.fillPortrait(1080, 2400, 1080, 2400),
+                "exact aspect fills");
+        ok(PortraitLayout.fillPortrait(900, 2400, 1080, 2400),
+                "taller than screen fills");
+        ok(!PortraitLayout.fillPortrait(1920, 1080, 1920, 1080),
+                "landscape surface no fillPortrait");
+        ok(!PortraitLayout.fillPortrait(0, 0, 1080, 2400),
+                "invalid no fillPortrait");
         ok(!PortraitLayout.leavesVerticalSpace(1080, 2400, 1080, 2400),
                 "exact-aspect photo fills");
         ok(!PortraitLayout.leavesVerticalSpace(900, 2000, 1080, 2400),

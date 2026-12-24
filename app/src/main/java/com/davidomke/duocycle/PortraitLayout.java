@@ -27,6 +27,17 @@ public final class PortraitLayout {
      *  blurred/gradient bars. Larger spare keeps contain layout. */
     public static final float SMART_ZOOM_MAX_SPARE = 0.18f;
 
+    /** Near-matching portrait (v0.3.25): Top/Collage contain only
+     *  engages when containing would leave MORE than this fraction
+     *  of the screen spare. A portrait picture whose aspect is
+     *  close to the screen's (e.g. 0.56 art on a 0.45 phone, ~20%
+     *  spare) was being pushed up with gradient below in Top mode
+     *  even though centre-crop fill looks perfect; such pictures
+     *  always fill, whatever Portrait fit says. Only meaningfully
+     *  wider pictures (square, landscape, trimmed wide bands)
+     *  contain. */
+    public static final float CONTAIN_MIN_SPARE = 0.28f;
+
     /** Fraction of the panel left spare by contain-fitting the
      *  image (0 = exact fit). -1 on invalid dims. */
     public static float containSpareFraction(int imgW, int imgH,
@@ -70,16 +81,29 @@ public final class PortraitLayout {
     }
 
     /**
-     * True when this photo, shown whole on this surface, would leave
-     * vertical space over: portrait surface, and the photo is wider
-     * (relative to its height) than the surface is. A small tolerance
-     * keeps near-exact aspects on the plain fill path.
+     * True when this photo is MEANINGFULLY wider than the portrait
+     * surface: containing it would leave more than CONTAIN_MIN_SPARE
+     * of the screen spare, so Top/Collage contain is worthwhile.
+     * Near-matching portrait aspects return false and always
+     * centre-crop fill (v0.3.25).
      */
     public static boolean leavesVerticalSpace(int imgW, int imgH, int surfW, int surfH) {
         if (imgW <= 0 || imgH <= 0 || surfW <= 0 || surfH <= surfW) return false;
         float imgAspect = (float) imgW / imgH;
         float surfAspect = (float) surfW / surfH;
-        return imgAspect > surfAspect * 1.02f;
+        if (imgAspect <= surfAspect) return false;
+        return containSpareFraction(imgW, imgH, surfW, surfH)
+                > CONTAIN_MIN_SPARE + 0.001f;
+    }
+
+    /** True when a (possibly letterbox-trimmed) picture should fill
+     *  the portrait screen outright instead of Top/Collage contain:
+     *  spare at or under CONTAIN_MIN_SPARE. Smart zoom (<=18%) is
+     *  the small-spare subset of this. */
+    public static boolean fillPortrait(int imgW, int imgH, int surfW, int surfH) {
+        if (imgW <= 0 || imgH <= 0 || surfW <= 0 || surfH <= surfW) return false;
+        float spare = containSpareFraction(imgW, imgH, surfW, surfH);
+        return spare >= 0f && spare <= CONTAIN_MIN_SPARE + 0.001f;
     }
 
     /** Suitable as the bottom panel of a collage: square-ish or wider. */
