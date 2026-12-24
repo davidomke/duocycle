@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.3.20 — 2026-12-23
+
+- Separate cycle timers: "Favorites stay" (5/15/30/60/120 min)
+  for starred and priority-name pictures, "Everything else"
+  (1/5/15/30/60) for the rest. Both start at the existing
+  interval, so behaviour is unchanged until separated. The
+  showing picture's class sets its stay; starring/unstarring,
+  excluding, editing priority names, or toggling auto-favorites
+  reschedules it under its new class. The scheduled interval is
+  stored with the next-change time so the advance guard uses
+  the timer that governed the showing picture.
+
 ## v0.3.19 — 2026-12-22
 
 - Smart zoom: a picture that nearly fills the portrait screen

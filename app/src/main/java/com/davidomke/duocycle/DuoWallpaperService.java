@@ -46,7 +46,8 @@ public class DuoWallpaperService extends WallpaperService {
                         || "singleSource".equals(key) || "portraitFit".equals(key)) {
                     redrawAll("prefs:" + key);
                 }
-                if ("nextChange".equals(key) || "intervalMin".equals(key)) scheduleTick();
+                if ("nextChange".equals(key) || "intervalMin".equals(key)
+                        || "favoriteIntervalMin".equals(key)) scheduleTick();
             }
         };
         Store.prefs(this).registerOnSharedPreferenceChangeListener(prefListener);

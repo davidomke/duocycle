@@ -86,7 +86,7 @@ public class MainActivity extends Activity {
     private TextView diagText;
     private TextView diagHeader;
     private boolean diagExpanded = false;
-    private LinearLayout intervalRow, dimRow, sourceRow, photoSourceRow, boostRow, fitRow;
+    private LinearLayout intervalRow, favIntervalRow, dimRow, sourceRow, photoSourceRow, boostRow, fitRow;
     private Switch shuffleSwitch;
     private Switch doubleTapSwitch;
     private Switch autoFavSwitch;
@@ -449,7 +449,12 @@ public class MainActivity extends Activity {
         LinearLayout cycle = card();
         cycle.addView(eyebrow("CYCLE"));
         addSpace(cycle, 10);
-        cycle.addView(text("Change every", 16.5f, TEXT, true));
+        cycle.addView(text("Favorites stay", 16.5f, TEXT, true));
+        cycle.addView(text("Starred and priority-name pictures", 13.5f, MUTED, false));
+        favIntervalRow = chipRow();
+        cycle.addView(favIntervalRow);
+        addSpace(cycle, 10);
+        cycle.addView(text("Everything else", 16.5f, TEXT, true));
         intervalRow = chipRow();
         cycle.addView(intervalRow);
         addSpace(cycle, 10);
@@ -848,9 +853,10 @@ public class MainActivity extends Activity {
         if (cur != null && Store.isStarred(this, cur)) fav = "  •  ★ favorite";
         else if (cur != null && Store.isBoosted(this, cur)) fav = "  •  ★ auto-favorite";
         nowDetail.setText(String.format(Locale.US,
-                "Next change in %d:%02d  •  every %d min%s%s",
+                "Next change in %d:%02d  •  %s stay %d min%s%s",
                 remain / 60000, (remain % 60000) / 1000,
-                Store.intervalMin(this),
+                Store.currentIsFavorite(this) ? "favorites" : "others",
+                Store.scheduledIntervalMin(this),
                 Store.shuffle(this) ? "  •  shuffled" : "", fav));
     }
 
@@ -869,7 +875,8 @@ public class MainActivity extends Activity {
         headerStatus.setText(pairs + (pairs == 1 ? " pair" : " pairs")
                 + (singles > 0 ? " + " + singles + " singles" : "")
                 + "  •  " + (dual ? "Dual-screen" : "Single-screen")
-                + "  •  every " + Store.intervalMin(this) + " min");
+                + "  •  ★ " + Store.favoriteIntervalMin(this)
+                + " min / others " + Store.intervalMin(this) + " min");
 
         nowName.setText(cur == null ? "Nothing yet" : prettyName(cur.displayName()));
         updateNowDetail();
@@ -984,18 +991,28 @@ public class MainActivity extends Activity {
     }
 
     private void refreshChips() {
+        favIntervalRow.removeAllViews();
+        final int[] favIntervals = {5, 15, 30, 60, 120};
+        for (final int mins : favIntervals) {
+            final boolean selected = Store.favoriteIntervalMin(this) == mins;
+            favIntervalRow.addView(chip(mins + " min", selected, new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (selected) { toast("Favorites already stay " + mins + " min"); return; }
+                    Store.setFavoriteIntervalMin(MainActivity.this, mins);
+                    toast("Favorites stay " + mins + " min");
+                    refreshAll();
+                }
+            }));
+        }
         intervalRow.removeAllViews();
         final int[] intervals = {1, 5, 15, 30, 60};
         for (final int mins : intervals) {
             final boolean selected = Store.intervalMin(this) == mins;
             intervalRow.addView(chip(mins + " min", selected, new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    if (selected) { toast(mins + " min already selected"); return; }
-                    long next = System.currentTimeMillis() + mins * 60000L;
-                    Store.prefs(MainActivity.this).edit()
-                            .putInt("intervalMin", mins).putLong("nextChange", next).commit();
-                    Store.log(MainActivity.this, "interval set to " + mins + " min");
-                    WidgetProvider.updateAll(MainActivity.this);
+                    if (selected) { toast("Everything else already " + mins + " min"); return; }
+                    Store.setOtherIntervalMin(MainActivity.this, mins);
+                    toast("Everything else changes every " + mins + " min");
                     refreshAll();
                 }
             }));
@@ -1124,7 +1141,12 @@ public class MainActivity extends Activity {
         sb.append(seen == null || seen.isEmpty()
                 ? "  (none yet — set DuoCycle as live wallpaper first)\n"
                 : indent(seen));
-        sb.append("Interval: every ").append(Store.intervalMin(this)).append(" min\n");
+        sb.append("Timers: favorites stay ").append(Store.favoriteIntervalMin(this))
+          .append(" min, everything else ").append(Store.intervalMin(this))
+          .append(" min; current picture is ")
+          .append(Store.currentIsFavorite(this) ? "a favorite" : "not a favorite")
+          .append(" (scheduled ").append(Store.scheduledIntervalMin(this))
+          .append(" min)\n");
         sb.append("Portrait fit (single screen): ")
           .append(PortraitLayout.fitLabel(Store.portraitFit(this))).append("\n");
         String lastDraw = Store.lastDraw(this);
@@ -1302,9 +1324,8 @@ public class MainActivity extends Activity {
                 Store.saveEntries(MainActivity.this, res.entries);
                 Store.prefs(MainActivity.this).edit()
                         .putInt("currentIndex", 0).putInt("phase", 0)
-                        .putLong("nextChange",
-                                System.currentTimeMillis() + Store.intervalMin(MainActivity.this) * 60000L)
                         .commit();
+                Store.rescheduleCurrent(MainActivity.this, "folder scanned");
                 uiHandler.post(new Runnable() {
                     @Override public void run() {
                         toast("Found " + res.summary);

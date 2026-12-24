@@ -218,9 +218,65 @@ public final class Store {
     private static String emptyToNull(String s) { return (s == null || s.isEmpty()) ? null : s; }
 
     // ---------- settings ----------
-    /** Clamped to the chip values {1,5,15,30,60}; corrupt/0 reads as 15. */
+    /** "Everything else" timer: the original interval pref, chips
+     *  {1,5,15,30,60}; corrupt/0 reads as 15. */
     public static int intervalMin(Context c) {
         return AdvancePolicy.clampIntervalMin(prefs(c).getInt("intervalMin", 15));
+    }
+    /** "Favorites stay" timer (v0.3.20). Absent pref migrates to the
+     *  current interval, so both timers start equal and behaviour is
+     *  unchanged until the user separates them. */
+    public static int favoriteIntervalMin(Context c) {
+        SharedPreferences p = prefs(c);
+        if (!p.contains("favoriteIntervalMin")) return intervalMin(c);
+        return AdvancePolicy.clampFavoriteIntervalMin(
+                p.getInt("favoriteIntervalMin", 15));
+    }
+    /** Interval governing the currently scheduled picture, stored
+     *  alongside nextChange so the advance guard uses the class that
+     *  was showing, not whichever timer was edited since. Legacy
+     *  schedules (pref absent) read as the everything-else timer. */
+    public static int scheduledIntervalMin(Context c) {
+        SharedPreferences p = prefs(c);
+        if (!p.contains("scheduledIntervalMin")) return intervalMin(c);
+        return AdvancePolicy.clampScheduledIntervalMin(
+                p.getInt("scheduledIntervalMin", 15));
+    }
+    /** Timer that applies to an entry: favorites pool or everything else. */
+    public static int intervalForEntry(Context c, Entry e) {
+        return AdvancePolicy.intervalForClass(isBoosted(c, e),
+                favoriteIntervalMin(c), intervalMin(c));
+    }
+    public static boolean currentIsFavorite(Context c) {
+        return isBoosted(c, currentEntry(c));
+    }
+    /** Reschedule the showing picture from now by its (possibly new)
+     *  class. Used when timers, stars, excludes, priority names or the
+     *  auto toggle change what class the current picture is in. */
+    public static synchronized void rescheduleCurrent(Context c, String reason) {
+        Entry cur = currentEntry(c);
+        int mins = intervalForEntry(c, cur);
+        long next = System.currentTimeMillis() + mins * 60000L;
+        prefs(c).edit().putLong("nextChange", next)
+                .putInt("scheduledIntervalMin", mins).commit();
+        log(c, "rescheduled (" + reason + "): current is "
+                + (isBoosted(c, cur) ? "favorite" : "not favorite")
+                + ", next in " + mins + " min");
+        WidgetProvider.updateAll(c);
+    }
+    public static void setFavoriteIntervalMin(Context c, int mins) {
+        int m = AdvancePolicy.clampFavoriteIntervalMin(mins);
+        prefs(c).edit().putInt("favoriteIntervalMin", m).commit();
+        log(c, "favorites-stay interval set to " + m + " min");
+        if (currentIsFavorite(c)) rescheduleCurrent(c, "favorites timer changed");
+        else WidgetProvider.updateAll(c);
+    }
+    public static void setOtherIntervalMin(Context c, int mins) {
+        int m = AdvancePolicy.clampIntervalMin(mins);
+        prefs(c).edit().putInt("intervalMin", m).commit();
+        log(c, "everything-else interval set to " + m + " min");
+        if (!currentIsFavorite(c)) rescheduleCurrent(c, "everything-else timer changed");
+        else WidgetProvider.updateAll(c);
     }
     public static long lastAdvanceAt(Context c) { return prefs(c).getLong("lastAdvanceAt", 0L); }
     public static String lastAdvanceReason(Context c) {
@@ -343,7 +399,8 @@ public final class Store {
                 FavoritesPolicy.parseKeywords(text));
         prefs(c).edit().putString("priorityNames", clean).commit();
         log(c, "priority names set: \"" + clean + "\"");
-        WidgetProvider.updateAll(c);
+        // Class of the showing picture may have flipped with the names.
+        rescheduleCurrent(c, "priority names changed");
     }
 
     // ---------- home-screen widget countdown ----------
@@ -411,7 +468,8 @@ public final class Store {
     public static void setAutoFavorites(Context c, boolean on) {
         prefs(c).edit().putBoolean("autoFavorites", on).commit();
         log(c, "autoFavorites=" + on);
-        WidgetProvider.updateAll(c); // star colour reflects auto state
+        // Star colour + current picture's timer class both follow.
+        rescheduleCurrent(c, "auto-favorites toggled");
     }
     /** Boost cadence: 0=off, else every Nth advance. Default every 3rd. */
     public static int boostEvery(Context c) {
@@ -463,7 +521,12 @@ public final class Store {
                 .putStringSet("excludedKeys", excluded).commit();
         log(c, "favorite " + (on ? "starred" : "unstarred")
                 + " (" + source + "): " + e.prefix);
-        WidgetProvider.updateAll(c);
+        Entry cur = currentEntry(c);
+        if (cur != null && e.prefix.equals(cur.prefix)) {
+            rescheduleCurrent(c, "star changed on current");
+        } else {
+            WidgetProvider.updateAll(c);
+        }
     }
 
     /** Exclude/restore an auto-favorite (favorites manager). Excluding
@@ -476,7 +539,12 @@ public final class Store {
         prefs(c).edit().putStringSet("excludedKeys", excluded).commit();
         log(c, "favorite " + (on ? "excluded from auto pool" : "exclude removed")
                 + " (" + source + "): " + e.prefix);
-        WidgetProvider.updateAll(c);
+        Entry cur = currentEntry(c);
+        if (cur != null && e.prefix.equals(cur.prefix)) {
+            rescheduleCurrent(c, "exclude changed on current");
+        } else {
+            WidgetProvider.updateAll(c);
+        }
     }
 
     public static final class FavCounts {
@@ -523,7 +591,9 @@ public final class Store {
         log(c, "favorite " + (nowStarred ? "starred" : "unstarred")
                 + " (" + source + "): " + cur.prefix
                 + (isAutoFavorite(c, cur) ? " [also auto-favorite by name]" : ""));
-        WidgetProvider.updateAll(c);
+        // Starring the showing picture moves it to the favorites timer
+        // (and unstarring moves it back), from now.
+        rescheduleCurrent(c, "star toggled on current");
         return nowStarred;
     }
 
@@ -551,9 +621,11 @@ public final class Store {
 
     public static synchronized void ensureSchedule(Context c) {
         if (nextChange(c) == 0L) {
-            long next = System.currentTimeMillis() + intervalMin(c) * 60000L;
-            prefs(c).edit().putLong("nextChange", next).commit();
-            log(c, "schedule initialized, next change in " + intervalMin(c) + " min");
+            int mins = intervalForEntry(c, currentEntry(c));
+            long next = System.currentTimeMillis() + mins * 60000L;
+            prefs(c).edit().putLong("nextChange", next)
+                    .putInt("scheduledIntervalMin", mins).commit();
+            log(c, "schedule initialized, next change in " + mins + " min");
         }
     }
 
@@ -628,7 +700,10 @@ public final class Store {
             }
         }
         long now = System.currentTimeMillis();
-        long next = now + intervalMin(c) * 60000L;
+        // Separate timers (v0.3.20): the incoming picture's class sets
+        // how long it stays.
+        int stayMins = intervalForEntry(c, entries.get(nextIdx));
+        long next = now + stayMins * 60000L;
         // commit(), not apply(): index+phase+schedule+last-advance must be
         // visible to every reader (service tick, widget, activity) at once,
         // so no caller can act on a stale nextChange and re-advance.
@@ -636,6 +711,7 @@ public final class Store {
                 .putInt("currentIndex", nextIdx)
                 .putInt("phase", nextPhase)
                 .putLong("nextChange", next)
+                .putInt("scheduledIntervalMin", stayMins)
                 .putLong("lastAdvanceAt", now)
                 .putString("lastAdvanceReason", reason);
         // Previous (v0.3.3): remember what was actually shown before this
@@ -658,7 +734,8 @@ public final class Store {
         ed.commit();
         String name = entries.get(nextIdx).displayName();
         log(c, "advance (" + reason + ") -> [" + nextIdx + "/" + entries.size() + "] "
-                + name + " phase=" + nextPhase + " next in " + intervalMin(c) + " min"
+                + name + " phase=" + nextPhase + " next in " + stayMins + " min"
+                + (isBoosted(c, entries.get(nextIdx)) ? " [favorite]" : "")
                 + (boostedPick ? " [favorites boost " + FavoritesPolicy.boostLabel(boostEvery(c))
                         + ", advance #" + advanceCounter + "]" : "")
                 + (boostTurnEmptyPool ? " [boost turn but boosted pool empty — star a "
@@ -687,11 +764,13 @@ public final class Store {
         if (cur < 0 || cur >= entries.size()) cur = 0;
         int phase = phase(c);
         long now = System.currentTimeMillis();
+        int stayMins = intervalForEntry(c, entries.get(index));
         SharedPreferences.Editor ed = prefs(c).edit()
                 .putInt("currentIndex", index)
                 .putInt("phase", 0)
                 .remove("seqResumeIndex")
-                .putLong("nextChange", now + intervalMin(c) * 60000L)
+                .putLong("nextChange", now + stayMins * 60000L)
+                .putInt("scheduledIntervalMin", stayMins)
                 .putLong("lastAdvanceAt", now)
                 .putString("lastAdvanceReason", reason);
         if (index != cur || phase != 0) {
@@ -701,7 +780,7 @@ public final class Store {
         ed.commit();
         String name = entries.get(index).displayName();
         log(c, "showEntry (" + reason + ") -> [" + index + "/" + entries.size()
-                + "] " + name + " next in " + intervalMin(c) + " min");
+                + "] " + name + " next in " + stayMins + " min");
         WidgetProvider.updateAll(c);
         return name;
     }
@@ -756,7 +835,8 @@ public final class Store {
         }
 
         long now = System.currentTimeMillis();
-        long next = now + intervalMin(c) * 60000L;
+        int stayMins = intervalForEntry(c, entries.get(targetIdx));
+        long next = now + stayMins * 60000L;
         prefs(c).edit()
                 .putInt("currentIndex", targetIdx)
                 .putInt("phase", targetPhase)
@@ -767,6 +847,7 @@ public final class Store {
                 // boost cadence counter is not rewound.
                 .remove("seqResumeIndex")
                 .putLong("nextChange", next)
+                .putInt("scheduledIntervalMin", stayMins)
                 .putLong("lastAdvanceAt", now)
                 .putString("lastAdvanceReason", reason)
                 .commit();
@@ -774,7 +855,7 @@ public final class Store {
         log(c, "previous (" + reason + ") -> [" + targetIdx + "/" + entries.size()
                 + "] " + name + " phase=" + targetPhase
                 + (fromHistory ? " (history)" : " (sequential fallback)")
-                + " next in " + intervalMin(c) + " min");
+                + " next in " + stayMins + " min");
         WidgetProvider.updateAll(c);
         return name;
     }
@@ -791,12 +872,16 @@ public final class Store {
         long now = System.currentTimeMillis();
         long next = nextChange(c);
         if (!AdvancePolicy.isDue(now, next)) return false;
-        if (!AdvancePolicy.intervalAdvanceAllowed(now, lastIntervalAdvanceAt(c), intervalMin(c))) {
-            long reschedule = lastIntervalAdvanceAt(c) + intervalMin(c) * 60000L;
+        // Guard uses the interval that governed the showing picture
+        // (stored with the schedule), so a 60-min favorite is not cut
+        // short by a 15-min everything-else timer or vice versa.
+        int scheduled = scheduledIntervalMin(c);
+        if (!AdvancePolicy.intervalAdvanceAllowed(now, lastIntervalAdvanceAt(c), scheduled)) {
+            long reschedule = lastIntervalAdvanceAt(c) + scheduled * 60000L;
             prefs(c).edit().putLong("nextChange", reschedule).commit();
             log(c, "interval advance blocked by guard (last interval advance "
-                    + ((now - lastIntervalAdvanceAt(c)) / 1000) + "s ago, interval "
-                    + intervalMin(c) + " min); rescheduled");
+                    + ((now - lastIntervalAdvanceAt(c)) / 1000) + "s ago, scheduled interval "
+                    + scheduled + " min); rescheduled");
             return false;
         }
         advance(c, "interval");

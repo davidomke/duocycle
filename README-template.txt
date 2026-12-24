@@ -1,7 +1,16 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: v0.3.19, github.com/davidomke/duocycle
+Status: v0.3.20, github.com/davidomke/duocycle
+  - SEPARATE TIMERS (v0.3.20): the CYCLE card now has two timers —
+    "Favorites stay" (5/15/30/60/120 min) for starred and
+    priority-name pictures, and "Everything else" (1/5/15/30/60)
+    for the rest. Both start at your current interval, so nothing
+    changes until you separate them (e.g. favorites 60, others 15).
+    The showing picture's class sets how long it stays; starring or
+    unstarring it, excluding it, or editing priority names moves it
+    to the matching timer from that moment. Widget "next change"
+    and Diagnostics show the current class and scheduled timer.
   - SMART ZOOM (v0.3.19): a picture that nearly fills the screen
     (or its collage half) no longer shows small bars — when
     showing it whole would leave 18% or less of the panel spare,

@@ -10,6 +10,10 @@ package com.davidomke.duocycle;
  */
 public final class AdvancePolicy {
     public static final int[] VALID_INTERVALS_MIN = {1, 5, 15, 30, 60};
+    /** Favorites-stay chips (v0.3.20); 1 stays legal as a migrated
+     *  legacy value so an existing 1-min setting keeps its behaviour
+     *  until the user picks a favorites chip. */
+    public static final int[] VALID_FAVORITE_INTERVALS_MIN = {5, 15, 30, 60, 120};
     public static final int DEFAULT_INTERVAL_MIN = 15;
 
     /** Interval advance may fire at most this early vs. the last one. */
@@ -31,6 +35,30 @@ public final class AdvancePolicy {
         return DEFAULT_INTERVAL_MIN;
     }
 
+    /** Favorites-stay clamp: chips plus legacy 1 (migration); else 15. */
+    public static int clampFavoriteIntervalMin(int stored) {
+        if (stored == 1) return 1;
+        for (int v : VALID_FAVORITE_INTERVALS_MIN) if (v == stored) return stored;
+        return DEFAULT_INTERVAL_MIN;
+    }
+
+    /** Any interval that can govern a scheduled picture (either class). */
+    public static int clampScheduledIntervalMin(int stored) {
+        return stored == 120 ? 120 : clampIntervalMin(stored);
+    }
+
+    /** Timer for a picture by class (v0.3.20 separate timers). */
+    public static int intervalForClass(boolean favorite,
+                                       int favoriteMin, int otherMin) {
+        return favorite ? clampFavoriteIntervalMin(favoriteMin)
+                        : clampIntervalMin(otherMin);
+    }
+
+    public static long nextChangeFor(long nowMs, boolean favorite,
+                                     int favoriteMin, int otherMin) {
+        return nowMs + intervalForClass(favorite, favoriteMin, otherMin) * 60000L;
+    }
+
     public static boolean isDue(long nowMs, long nextChangeMs) {
         return nextChangeMs != 0L && nowMs >= nextChangeMs;
     }
@@ -46,7 +74,10 @@ public final class AdvancePolicy {
                                                  long lastIntervalAdvanceMs,
                                                  int intervalMin) {
         if (lastIntervalAdvanceMs <= 0L) return true;
-        long minGap = clampIntervalMin(intervalMin) * 60000L - INTERVAL_EARLY_TOLERANCE_MS;
+        // Scheduled interval may be the 120-min favorites timer; clamp
+        // against the union of both classes, never down to 15.
+        long minGap = clampScheduledIntervalMin(intervalMin) * 60000L
+                - INTERVAL_EARLY_TOLERANCE_MS;
         return nowMs - lastIntervalAdvanceMs >= minGap;
     }
 

@@ -61,6 +61,35 @@ public class AdvancePolicyTest {
         check("corrupt interval treated as 15",
                 AdvancePolicy.intervalAdvanceAllowed(t0 + m, t0, 0), false);
 
+        // Separate timers (v0.3.20): favorites stay vs everything else.
+        checkInt("fav clamp 120", AdvancePolicy.clampFavoriteIntervalMin(120), 120);
+        checkInt("fav clamp legacy 1", AdvancePolicy.clampFavoriteIntervalMin(1), 1);
+        checkInt("fav clamp 2 -> 15", AdvancePolicy.clampFavoriteIntervalMin(2), 15);
+        checkInt("other clamp 120 -> 15", AdvancePolicy.clampIntervalMin(120), 15);
+        checkInt("scheduled clamp 120", AdvancePolicy.clampScheduledIntervalMin(120), 120);
+        checkInt("favorite class timer", AdvancePolicy.intervalForClass(true, 60, 15), 60);
+        checkInt("other class timer", AdvancePolicy.intervalForClass(false, 60, 15), 15);
+        checkInt("migrated equal timers fav", AdvancePolicy.intervalForClass(true, 15, 15), 15);
+        check("fav nextChange +60m",
+                AdvancePolicy.nextChangeFor(t0, true, 60, 15) == t0 + 60 * m, true);
+        check("other nextChange +15m",
+                AdvancePolicy.nextChangeFor(t0, false, 60, 15) == t0 + 15 * m, true);
+        // Guard matrix: scheduled interval governs, not the other timer.
+        check("60m favorite not cut at 15m",
+                AdvancePolicy.intervalAdvanceAllowed(t0 + 15 * m, t0, 60), false);
+        check("60m favorite fires at 60m",
+                AdvancePolicy.intervalAdvanceAllowed(t0 + 60 * m, t0, 60), true);
+        check("120m favorite not cut at 60m",
+                AdvancePolicy.intervalAdvanceAllowed(t0 + 60 * m, t0, 120), false);
+        check("120m favorite fires at 120m",
+                AdvancePolicy.intervalAdvanceAllowed(t0 + 120 * m, t0, 120), true);
+        check("15m other fires at 15m after favorite era",
+                AdvancePolicy.intervalAdvanceAllowed(t0 + 15 * m, t0, 15), true);
+        check("5m favorite fires at 5m",
+                AdvancePolicy.intervalAdvanceAllowed(t0 + 5 * m, t0, 5), true);
+        check("5m favorite blocked at 1m",
+                AdvancePolicy.intervalAdvanceAllowed(t0 + m, t0, 5), false);
+
         // Clean tap: short + still.
         check("clean tap", AdvancePolicy.isCleanTap(t0, t0 + 100, 5f), true);
         check("long press rejected", AdvancePolicy.isCleanTap(t0, t0 + 400, 5f), false);
