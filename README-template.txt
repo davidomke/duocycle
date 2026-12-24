@@ -1,7 +1,15 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: v0.3.23, github.com/davidomke/duocycle
+Status: v0.3.24, github.com/davidomke/duocycle
+  - ADAPTIVE BACKDROP (v0.3.24): Top/Collage spare screen no
+    longer always uses the fixed teal-purple gradient, which seamed
+    hard against white-background product shots. The backdrop is
+    now derived from the picture's own border colour, blended
+    toward the teal-purple identity: light pictures get a light
+    backdrop that continues their background, dark pictures stay
+    near the identity gradient. Collage blends both panels'
+    borders. Diagnostics "Last draw" shows backdrop=#RRGGBB.
   - LETTERBOX FALSE-POSITIVE FIX 2 (v0.3.23): a bright subject
     centred in a dark scene (original-Xbox green orb on near-black)
     was still trimmed, because its empty dark background looks like

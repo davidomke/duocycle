@@ -160,11 +160,64 @@ public final class Img {
     static final float[] GRADIENT_POS = {0f, 0.48f, 1f};
 
     public static void drawGradient(Canvas canvas, int w, int h, int alpha) {
+        drawBackdrop(canvas, w, h, alpha, null);
+    }
+
+    /** Adaptive backdrop (v0.3.24): gradient stops derived from the
+     *  picture's own border colour (Backdrop.stops), so spare screen
+     *  continues a white product shot instead of seaming against
+     *  the fixed teal-purple. Null stops = identity gradient. */
+    public static void drawBackdrop(Canvas canvas, int w, int h, int alpha,
+                                    int[] stopsRgb) {
+        int[] stops = GRADIENT_STOPS;
+        if (stopsRgb != null && stopsRgb.length == 3) {
+            stops = new int[]{
+                    Color.rgb((stopsRgb[0] >> 16) & 0xff,
+                            (stopsRgb[0] >> 8) & 0xff, stopsRgb[0] & 0xff),
+                    Color.rgb((stopsRgb[1] >> 16) & 0xff,
+                            (stopsRgb[1] >> 8) & 0xff, stopsRgb[1] & 0xff),
+                    Color.rgb((stopsRgb[2] >> 16) & 0xff,
+                            (stopsRgb[2] >> 8) & 0xff, stopsRgb[2] & 0xff),
+            };
+        }
         Paint grad = new Paint();
         grad.setShader(new LinearGradient(0, 0, w * 0.38f, h,
-                GRADIENT_STOPS, GRADIENT_POS, Shader.TileMode.CLAMP));
+                stops, GRADIENT_POS, Shader.TileMode.CLAMP));
         grad.setAlpha(alpha);
         canvas.drawRect(0, 0, w, h, grad);
+    }
+
+    /** Border colour of a bitmap (or its src crop): strided samples
+     *  along all four edges, robust mean via Backdrop.edgeMean.
+     *  Returns -1 on any failure; caller keeps identity gradient. */
+    public static int sampleEdge(Bitmap bmp, Rect src) {
+        if (bmp == null || bmp.isRecycled()) return -1;
+        try {
+            int l = src != null ? src.left : 0;
+            int t = src != null ? src.top : 0;
+            int r = src != null ? src.right : bmp.getWidth();
+            int b = src != null ? src.bottom : bmp.getHeight();
+            l = Math.max(0, Math.min(l, bmp.getWidth() - 1));
+            t = Math.max(0, Math.min(t, bmp.getHeight() - 1));
+            r = Math.max(l + 1, Math.min(r, bmp.getWidth()));
+            b = Math.max(t + 1, Math.min(b, bmp.getHeight()));
+            int stepX = Math.max(1, (r - l) / 64);
+            int stepY = Math.max(1, (b - t) / 64);
+            java.util.ArrayList<Integer> px = new java.util.ArrayList<>();
+            for (int x = l; x < r; x += stepX) {
+                px.add(bmp.getPixel(x, t));
+                px.add(bmp.getPixel(x, b - 1));
+            }
+            for (int y = t; y < b; y += stepY) {
+                px.add(bmp.getPixel(l, y));
+                px.add(bmp.getPixel(r - 1, y));
+            }
+            int[] arr = new int[px.size()];
+            for (int i = 0; i < arr.length; i++) arr[i] = px.get(i);
+            return Backdrop.edgeMean(arr);
+        } catch (Throwable e) {
+            return -1;
+        }
     }
 
     /** Draw a bitmap into an exact rect (contain/top panel), with alpha. */

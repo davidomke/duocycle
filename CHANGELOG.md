@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.3.24 — 2026-12-24
+
+- Adaptive backdrop: Top/Collage spare screen no longer always
+  uses the fixed teal-purple gradient, which seamed hard against
+  white-background product shots. The backdrop gradient is now
+  derived from the picture's own border colour (robust edge mean,
+  desaturated, blended toward the teal-purple identity with weight
+  growing as the picture darkens): light pictures get a light
+  backdrop continuing their background, dark pictures stay near
+  the identity gradient. Collage blends both panels' borders.
+  Diagnostics "Last draw" shows backdrop=#RRGGBB.
+
 ## v0.3.23 — 2026-12-24
 
 - Letterbox false-positive fix 2: a bright subject centred in a

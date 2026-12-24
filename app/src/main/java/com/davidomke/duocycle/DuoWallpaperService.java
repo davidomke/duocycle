@@ -121,6 +121,7 @@ public class DuoWallpaperService extends WallpaperService {
         android.graphics.Rect partnerSrc;
         int effectiveFit = PortraitLayout.FIT_CENTER;
         boolean smartZoom;   // v0.3.19: near-full photo zoom-cropped to fill
+        int[] backdropStops; // v0.3.24: adaptive backdrop from border colour
         String info = "";   // one-line draw decision, for log+Diagnostics
         void recycle() {
             if (main != null && !main.isRecycled()) main.recycle();
@@ -624,18 +625,41 @@ public class DuoWallpaperService extends WallpaperService {
                 }
                 if (f.partner != null) {
                     f.effectiveFit = PortraitLayout.FIT_COLLAGE;
+                    String bd = applyBackdrop(f, true);
                     f.info = imgDesc + bandDesc + " effective=Collage partner="
-                            + partnerInfo[0];
+                            + partnerInfo[0] + bd;
                     return f;
                 }
                 f.effectiveFit = PortraitLayout.FIT_TOP;
+                String bd = applyBackdrop(f, false);
                 f.info = imgDesc + bandDesc
-                        + " effective=Top(collage fallback: " + partnerInfo[0] + ")";
+                        + " effective=Top(collage fallback: " + partnerInfo[0] + ")"
+                        + bd;
                 return f;
             }
             f.effectiveFit = PortraitLayout.FIT_TOP;
-            f.info = imgDesc + bandDesc + " effective=Top";
+            f.info = imgDesc + bandDesc + " effective=Top"
+                    + applyBackdrop(f, false);
             return f;
+        }
+
+        /** Adaptive backdrop (v0.3.24): spare screen continues the
+         *  picture's own border colour instead of the fixed gradient
+         *  seaming against e.g. a white product shot. Collage blends
+         *  both panels' borders. Returns the Diagnostics suffix. */
+        private String applyBackdrop(Frame f, boolean withPartner) {
+            try {
+                int edge = Img.sampleEdge(f.main, f.mainSrc);
+                if (withPartner && f.partner != null) {
+                    edge = Backdrop.average(edge,
+                            Img.sampleEdge(f.partner, f.partnerSrc));
+                }
+                if (edge < 0) return " backdrop=identity";
+                f.backdropStops = Backdrop.stops(edge);
+                return " backdrop=" + Backdrop.hex(edge);
+            } catch (Throwable t) {
+                return " backdrop=identity";
+            }
         }
 
         private android.graphics.Rect srcRect(Bitmap bmp, int[] band) {
@@ -850,7 +874,7 @@ public class DuoWallpaperService extends WallpaperService {
                 Img.drawFill(canvas, f.main, width, height, alpha, dim);
                 return;
             }
-            Img.drawGradient(canvas, width, height, alpha);
+            Img.drawBackdrop(canvas, width, height, alpha, f.backdropStops);
             if (f.effectiveFit == PortraitLayout.FIT_COLLAGE && f.partner != null) {
                 int dividerH = Math.max(2, width / 180);
                 int[] panels = PortraitLayout.collagePanels(height, dividerH);

@@ -13,7 +13,7 @@ AJAR="$SDK/platforms/android-35/android.jar"
 APP=app/src/main
 B=build
 STAMP="$(TZ=America/Detroit date +%Y%m%d-%H%M)"
-VERSION="0.3.23"
+VERSION="0.3.24"
 VERSION_NAME="$VERSION-$STAMP"
 VERSION_CODE="$(TZ=America/Detroit date +%s)"
 VERSION_CODE=$((VERSION_CODE / 60))   # epoch minutes, monotonic
@@ -112,6 +112,10 @@ javac -encoding UTF-8 -d "$B/test" \
   "$APP/java/com/davidomke/duocycle/Letterbox.java" tools/LetterboxTest.java
 java -cp "$B/test" LetterboxTest
 
+echo "== backdrop test (adaptive backdrop colour math) =="
+javac -encoding UTF-8 -d "$B/test" \
+  "$APP/java/com/davidomke/duocycle/Backdrop.java" tools/BackdropTest.java
+java -cp "$B/test" BackdropTest
 echo "== RemoteViews layout audit (allowed classes only) =="
 # A plain <View> in a widget layout made Samsung refuse the widget in
 # build 20261219-2009; fail the build if any disallowed class sneaks in.
