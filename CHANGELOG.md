@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.3.27 — 2026-12-25
+
+- Offset-aware draw fix: a picture could sit shifted right with a
+  flat solid column down the left of both Duo screens. A launcher
+  may give the wallpaper a scrolling surface wider than the display
+  and report the visible window through onOffsetsChanged; the
+  engine ignored offsets/desired size, centred on the whole
+  surface, drew to cached surface dims, and never painted behind a
+  centre-crop frame, so stale columns could survive at an edge.
+  Now: backdrop painted over the full canvas before every frame,
+  drawing uses actual canvas dims, cover-crop centres on the
+  visible window clamped to cover the whole canvas, Top/Collage
+  lay out inside the visible window, role/buildFrame use visible
+  dims, and Diagnostics shows surface/desired/offset per engine
+  and on the Last draw line. New pure WallpaperLayout + tests.
+
 ## v0.3.26 — 2026-12-24
 
 - Notification-shade controls: opt-in toggle (default off) in a new

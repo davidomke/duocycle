@@ -13,7 +13,7 @@ AJAR="$SDK/platforms/android-35/android.jar"
 APP=app/src/main
 B=build
 STAMP="$(TZ=America/Detroit date +%Y%m%d-%H%M)"
-VERSION="0.3.26"
+VERSION="0.3.27"
 VERSION_NAME="$VERSION-$STAMP"
 VERSION_CODE="$(TZ=America/Detroit date +%s)"
 VERSION_CODE=$((VERSION_CODE / 60))   # epoch minutes, monotonic
@@ -116,6 +116,10 @@ echo "== backdrop test (adaptive backdrop colour math) =="
 javac -encoding UTF-8 -d "$B/test" \
   "$APP/java/com/davidomke/duocycle/Backdrop.java" tools/BackdropTest.java
 java -cp "$B/test" BackdropTest
+echo "== wallpaper-layout test (visible window, offset-aware cover) =="
+javac -encoding UTF-8 -d "$B/test" \
+  "$APP/java/com/davidomke/duocycle/WallpaperLayout.java" tools/WallpaperLayoutTest.java
+java -cp "$B/test" WallpaperLayoutTest
 echo "== notify-policy test (shade controls show/hide, labels) =="
 javac -encoding UTF-8 -d "$B/test" \
   "$APP/java/com/davidomke/duocycle/NotifyPolicy.java" tools/NotifyPolicyTest.java
@@ -151,7 +155,7 @@ javac -encoding UTF-8 -source 8 -target 8 -Xlint:-options -cp "$AJAR" -d "$B/cla
 CLASS_COUNT="$(find "$B/classes" -name '*.class' | wc -l)"
 echo "compiled classes: $CLASS_COUNT"
 [ "$CLASS_COUNT" -ge 40 ] || { echo "FATAL: only $CLASS_COUNT classes compiled" >&2; exit 1; }
-for cls in MainActivity DuoCycleApp DuoWallpaperService WidgetProvider MiniWidgetProvider NotificationControls NotifyPolicy; do
+for cls in MainActivity DuoCycleApp DuoWallpaperService WidgetProvider MiniWidgetProvider NotificationControls NotifyPolicy WallpaperLayout; do
   [ -f "$B/classes/com/davidomke/duocycle/$cls.class" ] || {
     echo "FATAL: $cls.class missing from compile output" >&2; exit 1; }
 done
@@ -194,7 +198,7 @@ DEX_TMP="$(mktemp -d)"
 unzip -q -o "$APK_OUT" classes.dex -d "$DEX_TMP"
 DEX_CLASSES="$("$BT/dexdump" "$DEX_TMP/classes.dex" 2>/dev/null | grep 'Class descriptor' || true)"
 echo "$DEX_CLASSES" | wc -l
-for cls in MainActivity DuoCycleApp DuoWallpaperService WidgetProvider MiniWidgetProvider NotificationControls NotifyPolicy; do
+for cls in MainActivity DuoCycleApp DuoWallpaperService WidgetProvider MiniWidgetProvider NotificationControls NotifyPolicy WallpaperLayout; do
   echo "$DEX_CLASSES" | grep -q "Lcom/davidomke/duocycle/$cls;" || {
     echo "FATAL: $cls missing from APK dex" >&2; exit 1; }
 done

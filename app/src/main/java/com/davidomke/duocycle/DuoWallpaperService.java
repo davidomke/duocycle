@@ -105,6 +105,8 @@ public class DuoWallpaperService extends WallpaperService {
             for (DuoEngine e : ENGINES) {
                 if (e.preview) continue;
                 out.add("displayId=" + e.displayId + " surface=" + e.width + "x" + e.height
+                        + " desired=" + e.desiredW + "x" + e.desiredH
+                        + " offset=" + e.xOffset + "," + e.yOffset
                         + " role=" + e.role + (e.visible ? " visible" : ""));
             }
         }
@@ -285,6 +287,11 @@ public class DuoWallpaperService extends WallpaperService {
     final class DuoEngine extends Engine {
         boolean preview;
         int width, height;
+        // v0.3.27: launcher scrolling surface may be wider than the
+        // display; desired* is the visible window size and x/yOffset
+        // (0..1) say where that window sits in the surface.
+        int desiredW, desiredH;
+        float xOffset, yOffset;
         String role = "single";
         int displayId = -1;
         boolean visible;
@@ -350,14 +357,44 @@ public class DuoWallpaperService extends WallpaperService {
         @Override public void onSurfaceChanged(SurfaceHolder holder, int format, int w, int h) {
             super.onSurfaceChanged(holder, format, w, h);
             width = w; height = h;
-            role = roleFor(w, h);
+            try {
+                desiredW = getDesiredMinimumWidth();
+                desiredH = getDesiredMinimumHeight();
+            } catch (Throwable ignored) { desiredW = 0; desiredH = 0; }
+            role = roleFor(WallpaperLayout.visibleSize(w, desiredW),
+                    WallpaperLayout.visibleSize(h, desiredH));
             String rec = "engine displayId=" + displayId + " surface=" + w + "x" + h
+                    + " desired=" + desiredW + "x" + desiredH
+                    + " offset=" + xOffset + "," + yOffset
                     + " role=" + role + " liveEngines=" + liveEngineCount()
                     + (preview ? " (preview)" : "");
             Store.log(DuoWallpaperService.this, rec);
             if (!preview) Store.recordEngine(DuoWallpaperService.this, rec);
             curKey = ""; // force redecode at new size
             draw();
+        }
+
+        @Override public void onOffsetsChanged(float xOffset, float yOffset,
+                float xOffsetStep, float yOffsetStep,
+                int xPixelOffset, int yPixelOffset) {
+            // Scrolling launcher moved the visible window: recentre
+            // the composition on it (v0.3.27). Cheap redraw, no
+            // redecode — curKey does not include the offset.
+            if (xOffset != this.xOffset || yOffset != this.yOffset) {
+                this.xOffset = xOffset;
+                this.yOffset = yOffset;
+                draw("offset");
+            }
+        }
+
+        @Override public void onDesiredSizeChanged(int desiredWidth,
+                int desiredHeight) {
+            desiredW = desiredWidth;
+            desiredH = desiredHeight;
+            role = roleFor(WallpaperLayout.visibleSize(width, desiredW),
+                    WallpaperLayout.visibleSize(height, desiredH));
+            curKey = ""; // role may have changed: redecode
+            draw("desired-size");
         }
 
         private String roleFor(int w, int h) {
@@ -510,6 +547,8 @@ public class DuoWallpaperService extends WallpaperService {
             if (!fading) {
                 String line = "draw[" + reason + "] role=" + role
                         + " surface=" + width + "x" + height
+                        + " desired=" + desiredW + "x" + desiredH
+                        + " offset=" + xOffset + "," + yOffset
                         + " entry=" + (entry == null ? "none" : entry.prefix)
                         + " fit=" + PortraitLayout.fitLabel(fit)
                         + " " + (curFrame != null ? curFrame.info
@@ -536,7 +575,7 @@ public class DuoWallpaperService extends WallpaperService {
                     if (curFrame != null) {
                         drawFrame(canvas, curFrame, 255, dim);
                     } else {
-                        Img.drawFallback(canvas, width, height, role);
+                        Img.drawFallback(canvas, canvas.getWidth(), canvas.getHeight(), role);
                     }
                 }
             } catch (Throwable e) {
@@ -562,6 +601,10 @@ public class DuoWallpaperService extends WallpaperService {
          */
         private Frame buildFrame(Context ctx, Store.Entry entry, String uri, int fit) {
             Frame f = new Frame();
+            // Layout against the VISIBLE window, not a possibly
+            // wider scrolling surface (v0.3.27).
+            int width = WallpaperLayout.visibleSize(this.width, desiredW);
+            int height = WallpaperLayout.visibleSize(this.height, desiredH);
             boolean applies = "single".equals(role)
                     && fit != PortraitLayout.FIT_CENTER && height > width;
             int[] bounds = cachedBounds(ctx, uri);
@@ -887,32 +930,48 @@ public class DuoWallpaperService extends WallpaperService {
         }
 
         private void drawFrame(Canvas canvas, Frame f, int alpha, int dim) {
+            // Actual canvas dims, not the cached surface size: if the
+            // framework resized the surface without (or before) a
+            // callback, drawing to stale dims leaves an uncovered
+            // strip showing a previous frame (v0.3.27 blue column).
+            int cw = canvas.getWidth() > 0 ? canvas.getWidth() : width;
+            int ch = canvas.getHeight() > 0 ? canvas.getHeight() : height;
+            int visW = WallpaperLayout.visibleSize(cw, desiredW);
+            int visH = WallpaperLayout.visibleSize(ch, desiredH);
+            int visL = WallpaperLayout.visibleLeft(cw, desiredW, xOffset);
+            int visT = WallpaperLayout.visibleTop(ch, desiredH, yOffset);
+            int cx = visL + visW / 2;
+            int cy = visT + visH / 2;
+            // Paint the backdrop over the FULL canvas first, every
+            // frame, so nothing stale can survive at an edge.
+            Img.drawBackdrop(canvas, cw, ch, alpha, f.backdropStops);
             if (f.smartZoom && f.main != null) {
                 Img.drawCoverIntoSrc(canvas, f.main, f.mainSrc,
-                        new int[]{0, 0, width, height}, alpha);
-                Img.drawDim(canvas, width, height, alpha, dim);
+                        new int[]{visL, visT, visL + visW, visT + visH}, alpha);
+                Img.drawDim(canvas, cw, ch, alpha, dim);
                 return;
             }
             if (f.effectiveFit == PortraitLayout.FIT_CENTER || f.main == null) {
-                Img.drawFill(canvas, f.main, width, height, alpha, dim);
+                Img.drawFillCentered(canvas, f.main, cw, ch, cx, cy, alpha, dim);
                 return;
             }
-            Img.drawBackdrop(canvas, width, height, alpha, f.backdropStops);
             if (f.effectiveFit == PortraitLayout.FIT_COLLAGE && f.partner != null) {
-                int dividerH = Math.max(2, width / 180);
-                int[] panels = PortraitLayout.collagePanels(height, dividerH);
+                int dividerH = Math.max(2, visW / 180);
+                int[] panels = PortraitLayout.collagePanels(visH, dividerH);
                 drawPanel(canvas, f.main, f.mainSrc,
-                        new int[]{0, 0, width, panels[0]}, alpha);
-                Img.drawDivider(canvas, width, panels[1], panels[2], alpha);
-                int bottomY = panels[1] + panels[2];
+                        new int[]{visL, visT, visL + visW, visT + panels[0]}, alpha);
+                Img.drawDivider(canvas, cw, visT + panels[1], panels[2], alpha);
+                int bottomY = visT + panels[1] + panels[2];
                 drawPanel(canvas, f.partner, f.partnerSrc,
-                        new int[]{0, bottomY, width, height}, alpha);
+                        new int[]{visL, bottomY, visL + visW, visT + visH}, alpha);
             } else {
+                int[] r = PortraitLayout.topRect(srcW(f.main, f.mainSrc),
+                        srcH(f.main, f.mainSrc), visW, visH);
                 Img.drawIntoSrc(canvas, f.main, f.mainSrc,
-                        PortraitLayout.topRect(srcW(f.main, f.mainSrc),
-                                srcH(f.main, f.mainSrc), width, height), alpha);
+                        new int[]{visL + r[0], visT + r[1],
+                                visL + r[2], visT + r[3]}, alpha);
             }
-            Img.drawDim(canvas, width, height, alpha, dim);
+            Img.drawDim(canvas, cw, ch, alpha, dim);
         }
     }
 }

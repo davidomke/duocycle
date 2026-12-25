@@ -1,7 +1,19 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: v0.3.26, github.com/davidomke/duocycle
+Status: v0.3.27, github.com/davidomke/duocycle
+  - OFFSET-AWARE DRAW (v0.3.27): fixes a picture shifted right
+    with a flat solid column down the left of both Duo screens.
+    A launcher can give the wallpaper a scrolling surface wider
+    than the display and report the visible window via offsets;
+    DuoCycle ignored that, centred on the whole surface, and
+    never painted behind a centre-crop frame, so stale columns
+    could survive at an edge. Now every frame paints the backdrop
+    over the full canvas first, draws to the actual canvas size,
+    centres the crop on the visible window (clamped to cover the
+    whole canvas), and lays Top/Collage out in the visible
+    window. Diagnostics shows surface/desired/offset per engine
+    and on the Last draw line.
   - NOTIFICATION CONTROLS (v0.3.26): new NOTIFICATION CONTROLS
     card with a "Prev / Next in notification shade" switch, OFF by
     default. Turning it on asks for notification permission

@@ -130,15 +130,21 @@ public final class Img {
 
     /** Center-crop fill draw with optional alpha (0-255) and dim overlay percent. */
     public static void drawFill(Canvas canvas, Bitmap bmp, int w, int h, int alpha, int dimPercent) {
+        drawFillCentered(canvas, bmp, w, h, w / 2, h / 2, alpha, dimPercent);
+    }
+
+    /** Cover-crop fill centred on (cx,cy) — the VISIBLE window centre
+     *  when the launcher gives a scrolling surface wider than the
+     *  display (v0.3.27) — clamped to cover the whole canvas so no
+     *  stale strip survives at either edge. */
+    public static void drawFillCentered(Canvas canvas, Bitmap bmp, int w, int h,
+                                        int cx, int cy, int alpha, int dimPercent) {
         if (bmp == null) return;
-        float scale = Math.max((float) w / bmp.getWidth(), (float) h / bmp.getHeight());
-        int dw = Math.round(bmp.getWidth() * scale);
-        int dh = Math.round(bmp.getHeight() * scale);
-        int left = (w - dw) / 2;
-        int top = (h - dh) / 2;
+        int[] r = WallpaperLayout.coverRect(bmp.getWidth(), bmp.getHeight(),
+                w, h, cx, cy);
         Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
         p.setAlpha(alpha);
-        canvas.drawBitmap(bmp, null, new Rect(left, top, left + dw, top + dh), p);
+        canvas.drawBitmap(bmp, null, new Rect(r[0], r[1], r[2], r[3]), p);
         if (dimPercent > 0) {
             Paint dim = new Paint();
             dim.setColor(Color.argb((int) (255 * dimPercent / 100f * alpha / 255f), 0, 0, 0));
