@@ -223,14 +223,25 @@ public final class Store {
     public static int intervalMin(Context c) {
         return AdvancePolicy.clampIntervalMin(prefs(c).getInt("intervalMin", 15));
     }
-    /** "Favorites stay" timer (v0.3.20). Absent pref migrates to the
-     *  current interval, so both timers start equal and behaviour is
-     *  unchanged until the user separates them. */
+    /** "Gold stay" timer (v0.3.20 favorites timer, renamed for tiers
+     *  in v0.3.28; same pref, so the setting carries over). Absent
+     *  pref migrates to the current interval. */
     public static int favoriteIntervalMin(Context c) {
         SharedPreferences p = prefs(c);
         if (!p.contains("favoriteIntervalMin")) return intervalMin(c);
         return AdvancePolicy.clampFavoriteIntervalMin(
                 p.getInt("favoriteIntervalMin", 15));
+    }
+    public static int goldIntervalMin(Context c) { return favoriteIntervalMin(c); }
+    /** "Silver stay" timer (v0.3.28). Absent pref defaults to the old
+     *  favorites (now gold) timer, so silver pictures keep exactly
+     *  the stay they had as plain stars until the user separates
+     *  the tiers. */
+    public static int silverIntervalMin(Context c) {
+        SharedPreferences p = prefs(c);
+        if (!p.contains("silverIntervalMin")) return favoriteIntervalMin(c);
+        return AdvancePolicy.clampFavoriteIntervalMin(
+                p.getInt("silverIntervalMin", 15));
     }
     /** Interval governing the currently scheduled picture, stored
      *  alongside nextChange so the advance guard uses the class that
@@ -242,13 +253,16 @@ public final class Store {
         return AdvancePolicy.clampScheduledIntervalMin(
                 p.getInt("scheduledIntervalMin", 15));
     }
-    /** Timer that applies to an entry: favorites pool or everything else. */
+    /** Timer that applies to an entry, by its favorite tier. */
     public static int intervalForEntry(Context c, Entry e) {
-        return AdvancePolicy.intervalForClass(isBoosted(c, e),
-                favoriteIntervalMin(c), intervalMin(c));
+        return AdvancePolicy.intervalForTier(tierOf(c, e),
+                goldIntervalMin(c), silverIntervalMin(c), intervalMin(c));
     }
     public static boolean currentIsFavorite(Context c) {
         return isBoosted(c, currentEntry(c));
+    }
+    public static int currentTier(Context c) {
+        return tierOf(c, currentEntry(c));
     }
     /** Reschedule the showing picture from now by its (possibly new)
      *  class. Used when timers, stars, excludes, priority names or the
@@ -259,23 +273,36 @@ public final class Store {
         long next = System.currentTimeMillis() + mins * 60000L;
         prefs(c).edit().putLong("nextChange", next)
                 .putInt("scheduledIntervalMin", mins).commit();
-        log(c, "rescheduled (" + reason + "): current is "
-                + (isBoosted(c, cur) ? "favorite" : "not favorite")
+        log(c, "rescheduled (" + reason + "): current tier="
+                + FavoritesPolicy.tierLabel(tierOf(c, cur))
                 + ", next in " + mins + " min");
         WidgetProvider.updateAll(c);
     }
     public static void setFavoriteIntervalMin(Context c, int mins) {
+        setGoldIntervalMin(c, mins);
+    }
+    public static void setGoldIntervalMin(Context c, int mins) {
         int m = AdvancePolicy.clampFavoriteIntervalMin(mins);
         prefs(c).edit().putInt("favoriteIntervalMin", m).commit();
-        log(c, "favorites-stay interval set to " + m + " min");
-        if (currentIsFavorite(c)) rescheduleCurrent(c, "favorites timer changed");
+        log(c, "gold-stay interval set to " + m + " min");
+        if (currentTier(c) == FavoritesPolicy.TIER_GOLD)
+            rescheduleCurrent(c, "gold timer changed");
+        else WidgetProvider.updateAll(c);
+    }
+    public static void setSilverIntervalMin(Context c, int mins) {
+        int m = AdvancePolicy.clampFavoriteIntervalMin(mins);
+        prefs(c).edit().putInt("silverIntervalMin", m).commit();
+        log(c, "silver-stay interval set to " + m + " min");
+        if (currentTier(c) == FavoritesPolicy.TIER_SILVER)
+            rescheduleCurrent(c, "silver timer changed");
         else WidgetProvider.updateAll(c);
     }
     public static void setOtherIntervalMin(Context c, int mins) {
         int m = AdvancePolicy.clampIntervalMin(mins);
         prefs(c).edit().putInt("intervalMin", m).commit();
         log(c, "everything-else interval set to " + m + " min");
-        if (!currentIsFavorite(c)) rescheduleCurrent(c, "everything-else timer changed");
+        if (currentTier(c) == FavoritesPolicy.TIER_NONE)
+            rescheduleCurrent(c, "everything-else timer changed");
         else WidgetProvider.updateAll(c);
     }
     public static long lastAdvanceAt(Context c) { return prefs(c).getLong("lastAdvanceAt", 0L); }
@@ -464,7 +491,8 @@ public final class Store {
 
     // ---------- favorites boost (v0.3.4) ----------
     /**
-     * Starred entry keys (pair prefix / single filename). Prefixes are
+     * Manual SILVER entry keys (pair prefix / single filename; the
+     * pre-tier star set). Prefixes are
      * stable across rescans, so stars survive folder re-picks; a star
      * whose file leaves the folder simply stops matching until it
      * returns. Always a copy — the set from getStringSet must not be
@@ -472,6 +500,14 @@ public final class Store {
      */
     public static Set<String> favoriteKeys(Context c) {
         Set<String> raw = prefs(c).getStringSet("favoriteKeys", null);
+        return raw == null ? new HashSet<String>() : new HashSet<>(raw);
+    }
+    /** Manual GOLD keys (v0.3.28). favoriteKeys above is the manual
+     *  SILVER set — pre-tier stars migrate to silver untouched, since
+     *  that pref already holds exactly them. Sets stay disjoint:
+     *  setTier moves a key between them. Always a copy. */
+    public static Set<String> goldKeys(Context c) {
+        Set<String> raw = prefs(c).getStringSet("goldKeys", null);
         return raw == null ? new HashSet<String>() : new HashSet<>(raw);
     }
     /** Auto-favorite by priority name (user-editable list). Default ON. */
@@ -494,8 +530,26 @@ public final class Store {
         prefs(c).edit().putInt("boostEvery", e).commit();
         log(c, "favorites boost=" + FavoritesPolicy.boostLabel(e));
     }
+    /** Manual tier only (silver/gold/none), ignoring auto-gold. */
+    public static int manualTier(Context c, Entry e) {
+        if (e == null || e.prefix == null) return FavoritesPolicy.TIER_NONE;
+        if (goldKeys(c).contains(e.prefix)) return FavoritesPolicy.TIER_GOLD;
+        if (favoriteKeys(c).contains(e.prefix)) return FavoritesPolicy.TIER_SILVER;
+        return FavoritesPolicy.TIER_NONE;
+    }
+    /** Any manual star, either tier. */
     public static boolean isStarred(Context c, Entry e) {
-        return e != null && e.prefix != null && favoriteKeys(c).contains(e.prefix);
+        return manualTier(c, e) != FavoritesPolicy.TIER_NONE;
+    }
+    /** Effective tier: manual wins, else priority-name auto-gold
+     *  (suppressed by exclude / auto toggle off). */
+    public static int tierOf(Context c, Entry e) {
+        if (e == null) return FavoritesPolicy.TIER_NONE;
+        int manual = manualTier(c, e);
+        return FavoritesPolicy.tierOf(
+                manual == FavoritesPolicy.TIER_SILVER,
+                manual == FavoritesPolicy.TIER_GOLD,
+                isAutoFavorite(c, e), isExcluded(c, e), autoFavorites(c));
     }
     public static boolean isAutoFavorite(Context c, Entry e) {
         return e != null && FavoritesPolicy.isAutoFavorite(e.matchText(), priorityKeywords(c));
@@ -514,32 +568,57 @@ public final class Store {
     public static boolean isExcluded(Context c, Entry e) {
         return e != null && e.prefix != null && excludedKeys(c).contains(e.prefix);
     }
-    /** In the boosted pool right now: starred, or auto while auto is
-     *  on and not excluded. A star beats an exclude. */
+    /** In a boost pool right now: effective tier silver or gold. */
     public static boolean isBoosted(Context c, Entry e) {
-        return e != null && FavoritesPolicy.inPool(isStarred(c, e),
-                isAutoFavorite(c, e), isExcluded(c, e), autoFavorites(c));
+        return tierOf(c, e) != FavoritesPolicy.TIER_NONE;
     }
 
-    /** Star/unstar a specific entry (favorites manager). Starring
-     *  clears any exclude — the explicit star is the stronger signal. */
-    public static synchronized void setStarred(Context c, Entry e, boolean on,
-                                               String source) {
+    /**
+     * Set an entry's manual tier (favorites manager / star cycle).
+     * Silver and gold sets stay disjoint. A manual tier clears any
+     * exclude (explicit beats exclude). Setting NONE with
+     * suppressAuto also excludes a priority-name match, so cycling
+     * an auto-gold picture to none really leaves the pools; manager
+     * "Remove star" passes suppressAuto=false, so the picture falls
+     * back to auto-gold instead.
+     */
+    public static synchronized void setTier(Context c, Entry e, int tier,
+                                            boolean suppressAuto, String source) {
         if (e == null || e.prefix == null) return;
-        Set<String> stars = favoriteKeys(c);
+        Set<String> silver = favoriteKeys(c);
+        Set<String> gold = goldKeys(c);
         Set<String> excluded = excludedKeys(c);
-        if (on) { stars.add(e.prefix); excluded.remove(e.prefix); }
-        else stars.remove(e.prefix);
-        prefs(c).edit().putStringSet("favoriteKeys", stars)
+        silver.remove(e.prefix);
+        gold.remove(e.prefix);
+        if (tier == FavoritesPolicy.TIER_SILVER) {
+            silver.add(e.prefix);
+            excluded.remove(e.prefix);
+        } else if (tier == FavoritesPolicy.TIER_GOLD) {
+            gold.add(e.prefix);
+            excluded.remove(e.prefix);
+        } else if (suppressAuto && isAutoFavorite(c, e)) {
+            excluded.add(e.prefix);
+        }
+        prefs(c).edit().putStringSet("favoriteKeys", silver)
+                .putStringSet("goldKeys", gold)
                 .putStringSet("excludedKeys", excluded).commit();
-        log(c, "favorite " + (on ? "starred" : "unstarred")
+        log(c, "favorite tier=" + FavoritesPolicy.tierLabel(tier)
+                + (tier == FavoritesPolicy.TIER_NONE && suppressAuto
+                        && isAutoFavorite(c, e) ? " (auto-gold excluded)" : "")
                 + " (" + source + "): " + e.prefix);
         Entry cur = currentEntry(c);
         if (cur != null && e.prefix.equals(cur.prefix)) {
-            rescheduleCurrent(c, "star changed on current");
+            rescheduleCurrent(c, "tier changed on current");
         } else {
             WidgetProvider.updateAll(c);
         }
+    }
+
+    /** Star/unstar a specific entry (legacy boolean form): on=silver. */
+    public static synchronized void setStarred(Context c, Entry e, boolean on,
+                                               String source) {
+        setTier(c, e, on ? FavoritesPolicy.TIER_SILVER
+                : FavoritesPolicy.TIER_NONE, false, source);
     }
 
     /** Exclude/restore an auto-favorite (favorites manager). Excluding
@@ -565,10 +644,13 @@ public final class Store {
     public static synchronized void clearStarExclude(Context c, String prefix) {
         if (prefix == null) return;
         Set<String> stars = favoriteKeys(c);
+        Set<String> gold = goldKeys(c);
         Set<String> excluded = excludedKeys(c);
-        boolean changed = stars.remove(prefix) | excluded.remove(prefix);
+        boolean changed = stars.remove(prefix) | gold.remove(prefix)
+                | excluded.remove(prefix);
         if (changed) {
             prefs(c).edit().putStringSet("favoriteKeys", stars)
+                    .putStringSet("goldKeys", gold)
                     .putStringSet("excludedKeys", excluded).commit();
             log(c, "cleared star/exclude for deleted entry: " + prefix);
         }
@@ -576,52 +658,65 @@ public final class Store {
 
     public static final class FavCounts {
         public int total, starred, auto, boosted, excluded;
+        /** Effective tier totals (gold includes auto-gold). */
+        public int gold, silver;
+        /** Manual-only totals, and auto-gold (gold with no manual tier). */
+        public int manualGold, manualSilver, autoGold;
     }
     /** Counts over the current folder's entries (samples before a pick). */
     public static FavCounts favCounts(Context c) {
         List<Entry> entries = loadEntries(c);
-        Set<String> starred = favoriteKeys(c);
+        Set<String> silver = favoriteKeys(c);
+        Set<String> gold = goldKeys(c);
         Set<String> excluded = excludedKeys(c);
         boolean autoOn = autoFavorites(c);
         java.util.List<String> keywords = priorityKeywords(c);
         FavCounts fc = new FavCounts();
         fc.total = entries.size();
         for (Entry e : entries) {
-            boolean s = e.prefix != null && starred.contains(e.prefix);
+            boolean ms = e.prefix != null && silver.contains(e.prefix);
+            boolean mg = e.prefix != null && gold.contains(e.prefix);
             boolean x = e.prefix != null && excluded.contains(e.prefix);
             boolean a = FavoritesPolicy.isAutoFavorite(e.matchText(), keywords);
-            if (s) fc.starred++;
+            int tier = FavoritesPolicy.tierOf(ms, mg, a, x, autoOn);
+            if (ms || mg) fc.starred++;
+            if (ms) fc.manualSilver++;
+            if (mg) fc.manualGold++;
             if (a) fc.auto++;
-            if (x && a && !s) fc.excluded++;
-            if (FavoritesPolicy.inPool(s, a, x, autoOn)) fc.boosted++;
+            if (tier == FavoritesPolicy.TIER_GOLD) {
+                fc.gold++;
+                if (!ms && !mg) fc.autoGold++;
+            }
+            if (tier == FavoritesPolicy.TIER_SILVER) fc.silver++;
+            if (x && a && !ms && !mg) fc.excluded++;
+            if (tier != FavoritesPolicy.TIER_NONE) fc.boosted++;
         }
         return fc;
     }
 
     /**
-     * Star/unstar the currently shown entry (widget star / in-app star).
-     * Returns TRUE if now starred, FALSE if unstarred, null if nothing
-     * is showing. Repaints the widget; the app refreshes on its tick.
+     * Cycle the showing picture's tier (star tap in app/widget/shade):
+     * none -> silver -> gold -> none. Cycling an auto-gold picture
+     * to none excludes it, so none really means out of the pools;
+     * the next tap brings it back as manual silver. Returns the new
+     * effective tier, or null if nothing is showing. Reschedules by
+     * the new tier's timer and repaints widgets + notification.
      */
-    public static synchronized Boolean toggleFavoriteCurrent(Context c, String source) {
+    public static synchronized Integer cycleTierCurrent(Context c, String source) {
         Entry cur = currentEntry(c);
         if (cur == null || cur.prefix == null) {
-            log(c, "favorite toggle (" + source + ") but no current entry");
+            log(c, "tier cycle (" + source + ") but no current entry");
             return null;
         }
-        Set<String> next = FavoritesPolicy.toggleStarred(favoriteKeys(c), cur.prefix);
-        Set<String> excluded = excludedKeys(c);
-        if (next.contains(cur.prefix)) excluded.remove(cur.prefix);
-        prefs(c).edit().putStringSet("favoriteKeys", next)
-                .putStringSet("excludedKeys", excluded).commit();
-        boolean nowStarred = next.contains(cur.prefix);
-        log(c, "favorite " + (nowStarred ? "starred" : "unstarred")
-                + " (" + source + "): " + cur.prefix
-                + (isAutoFavorite(c, cur) ? " [also auto-favorite by name]" : ""));
-        // Starring the showing picture moves it to the favorites timer
-        // (and unstarring moves it back), from now.
-        rescheduleCurrent(c, "star toggled on current");
-        return nowStarred;
+        int next = FavoritesPolicy.nextTier(tierOf(c, cur));
+        setTier(c, cur, next, true, source);
+        return next;
+    }
+
+    /** @deprecated pre-tier toggle; true when now in a tier. */
+    public static synchronized Boolean toggleFavoriteCurrent(Context c, String source) {
+        Integer tier = cycleTierCurrent(c, source);
+        return tier == null ? null : tier != FavoritesPolicy.TIER_NONE;
     }
 
     public static Entry currentEntry(Context c) {
@@ -673,7 +768,7 @@ public final class Store {
         int nextIdx = cur;
         int nextPhase = 0;
         // Favorites boost (v0.3.4): every Nth entry-changing advance
-        // picks from the boosted pool (starred + auto-by-name) instead
+        // picks from the boosted pool (gold/silver tiers, weighted 3:1) instead
         // of the normal next. Alternate phase steps don't count toward
         // the cadence — they show the same pair's other half. In
         // shuffle mode non-boosted turns still draw from the full pool
@@ -695,11 +790,18 @@ public final class Store {
                 List<String> keys = new ArrayList<>();
                 List<String> matchKeys = new ArrayList<>();
                 for (Entry e : entries) { keys.add(e.prefix); matchKeys.add(e.matchText()); }
-                int[] pool = FavoritesPolicy.boostedPool(
-                        keys, matchKeys, favoriteKeys(c), excludedKeys(c),
-                        autoFavorites(c), priorityKeywords(c));
-                int pick = FavoritesPolicy.pickFromPool(
-                        pool, cur, new Random().nextInt());
+                int[] goldPool = FavoritesPolicy.tierPool(
+                        keys, matchKeys, favoriteKeys(c), goldKeys(c),
+                        excludedKeys(c), autoFavorites(c), priorityKeywords(c),
+                        FavoritesPolicy.TIER_GOLD);
+                int[] silverPool = FavoritesPolicy.tierPool(
+                        keys, matchKeys, favoriteKeys(c), goldKeys(c),
+                        excludedKeys(c), autoFavorites(c), priorityKeywords(c),
+                        FavoritesPolicy.TIER_SILVER);
+                Random boostRandom = new Random();
+                int pick = FavoritesPolicy.pickWeighted(goldPool, silverPool,
+                        cur, boostRandom.nextInt(), boostRandom.nextInt());
+                int[] pool = new int[goldPool.length + silverPool.length];
                 if (pick >= 0 && pick != cur) {
                     nextIdx = pick;
                     boostedPick = true;
@@ -762,7 +864,9 @@ public final class Store {
         String name = entries.get(nextIdx).displayName();
         log(c, "advance (" + reason + ") -> [" + nextIdx + "/" + entries.size() + "] "
                 + name + " phase=" + nextPhase + " next in " + stayMins + " min"
-                + (isBoosted(c, entries.get(nextIdx)) ? " [favorite]" : "")
+                + (isBoosted(c, entries.get(nextIdx))
+                        ? " [" + FavoritesPolicy.tierLabel(
+                                tierOf(c, entries.get(nextIdx))) + " favorite]" : "")
                 + (boostedPick ? " [favorites boost " + FavoritesPolicy.boostLabel(boostEvery(c))
                         + ", advance #" + advanceCounter + "]" : "")
                 + (boostTurnEmptyPool ? " [boost turn but boosted pool empty — star a "

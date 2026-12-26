@@ -39,10 +39,11 @@ public class WidgetProvider extends AppWidgetProvider {
     public static final String ACTION_FAV = "com.davidomke.duocycle.WIDGET_FAV";
     public static final String ACTION_TICK = "com.davidomke.duocycle.WIDGET_TICK";
 
-    // Star states: gold filled = starred by the user; teal filled
-    // = auto-favorite by name only; pale outline = not in boosted pool.
+    // Star tiers (v0.3.28): gold filled = gold tier (manual or
+    // priority-name auto-gold), silver filled = silver tier, pale
+    // outline = no tier. Tap cycles none -> silver -> gold -> none.
     static final int STAR_GOLD = Color.rgb(255, 201, 77);
-    static final int STAR_TEAL = Color.rgb(0, 200, 195);
+    static final int STAR_SILVER = Color.rgb(192, 200, 216);
     static final int STAR_OFF = Color.rgb(200, 205, 225);
 
     private static Bitmap cachedPhoto;
@@ -112,14 +113,14 @@ public class WidgetProvider extends AppWidgetProvider {
         if (ACTION_FAV.equals(action)) {
             Store.log(ctx, "widget star tapped");
             Store.Entry cur = Store.currentEntry(ctx);
-            Boolean nowStarred = Store.toggleFavoriteCurrent(ctx, "widget-star");
-            if (nowStarred != null && cur != null) {
+            Integer tier = Store.cycleTierCurrent(ctx, "widget-star");
+            if (tier != null && cur != null) {
                 String name = prettyName(cur.displayName());
-                String msg = nowStarred
-                        ? "★ Favorited: " + name
-                        : "Removed star: " + name
-                                + (Store.isBoosted(ctx, cur)
-                                        ? " (still auto-favorite by name)" : "");
+                String msg = tier == FavoritesPolicy.TIER_GOLD
+                        ? "★ Gold favorite: " + name
+                        : tier == FavoritesPolicy.TIER_SILVER
+                                ? "★ Silver favorite: " + name
+                                : "Removed star: " + name;
                 Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show();
             }
             updateAll(ctx);
@@ -247,12 +248,14 @@ public class WidgetProvider extends AppWidgetProvider {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         v.setOnClickPendingIntent(R.id.widget_prev_button, prevPi);
 
-        // Star button -> favorite/unfavorite the current pair (v0.3.4).
-        boolean starred = Store.isStarred(ctx, cur);
-        boolean boosted = Store.isBoosted(ctx, cur);
-        v.setTextViewText(R.id.widget_fav_button, boosted ? "★" : "☆");
+        // Star button -> cycle the current pair's tier (v0.3.28).
+        int tier = Store.tierOf(ctx, cur);
+        v.setTextViewText(R.id.widget_fav_button,
+                tier != FavoritesPolicy.TIER_NONE ? "★" : "☆");
         v.setTextColor(R.id.widget_fav_button,
-                starred ? STAR_GOLD : (boosted ? STAR_TEAL : STAR_OFF));
+                tier == FavoritesPolicy.TIER_GOLD ? STAR_GOLD
+                        : tier == FavoritesPolicy.TIER_SILVER ? STAR_SILVER
+                        : STAR_OFF);
         Intent fav = new Intent(ctx, WidgetProvider.class).setAction(ACTION_FAV);
         PendingIntent favPi = PendingIntent.getBroadcast(ctx, 5, fav,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);

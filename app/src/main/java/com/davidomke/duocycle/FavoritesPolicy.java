@@ -8,13 +8,14 @@ import java.util.Set;
 
 /**
  * Pure favorites-boost policy (no Android deps, so build-apk.sh can
- * unit-test it on the desktop). Two marking paths feed one boosted
- * pool:
- *   - starred: the user taps the star on the widget / in the app;
- *   - auto: the entry name contains one of the user's own priority
- *     names (editable in the app, v0.3.6) as a whole word-ish token
- *     (see isAutoFavorite).
- * Every Nth entry-changing advance then picks from the boosted pool.
+ * unit-test it on the desktop). Favorite tiers (v0.3.28):
+ *   - GOLD: most beloved — manual gold stars plus priority-name
+ *     (auto) matches, unless excluded or manually demoted;
+ *   - SILVER: secondary favorites — manual silver stars (the old
+ *     single star tier migrates here);
+ *   - NONE: everything else, still cycling normally.
+ * Every Nth entry-changing advance picks from the tier pools,
+ * weighted gold 3 : silver 1 when both have pictures.
  */
 public final class FavoritesPolicy {
     /**
@@ -70,6 +71,103 @@ public final class FavoritesPolicy {
     public static boolean isBoostedAdvance(int advanceCounter, int every) {
         int e = clampBoostEvery(every);
         return e > 0 && advanceCounter > 0 && advanceCounter % e == 0;
+    }
+
+    // ---------- favorite tiers (v0.3.28) ----------
+    public static final int TIER_NONE = 0;
+    public static final int TIER_SILVER = 1;
+    public static final int TIER_GOLD = 2;
+    /** Boost-turn tier weighting when both pools are non-empty. */
+    public static final int GOLD_BOOST_WEIGHT = 3;
+    public static final int SILVER_BOOST_WEIGHT = 1;
+
+    /**
+     * Effective tier. A manual tier is the explicit signal and wins
+     * over everything: manual gold stays gold, manual silver demotes
+     * even a priority-name match to silver. With no manual tier, a
+     * priority-name match is auto-GOLD while auto is on and the
+     * picture is not excluded; excludes suppress only that auto-gold.
+     */
+    public static int tierOf(boolean manualSilver, boolean manualGold,
+                             boolean auto, boolean excluded, boolean autoOn) {
+        if (manualGold) return TIER_GOLD;
+        if (manualSilver) return TIER_SILVER;
+        if (autoOn && auto && !excluded) return TIER_GOLD;
+        return TIER_NONE;
+    }
+
+    /** Star tap cycle: none -> silver -> gold -> none. */
+    public static int nextTier(int tier) {
+        if (tier == TIER_NONE) return TIER_SILVER;
+        if (tier == TIER_SILVER) return TIER_GOLD;
+        return TIER_NONE;
+    }
+
+    public static String tierLabel(int tier) {
+        if (tier == TIER_GOLD) return "gold";
+        if (tier == TIER_SILVER) return "silver";
+        return "none";
+    }
+
+    /** Indices whose effective tier equals {@code want}. */
+    public static int[] tierPool(List<String> entryKeys, List<String> matchKeys,
+                                 Set<String> silverKeys, Set<String> goldKeys,
+                                 Set<String> excludedKeys,
+                                 boolean autoOn, List<String> keywords,
+                                 int want) {
+        List<Integer> pool = new ArrayList<>();
+        if (entryKeys == null) return new int[0];
+        for (int i = 0; i < entryKeys.size(); i++) {
+            String key = entryKeys.get(i);
+            boolean silver = silverKeys != null && key != null && silverKeys.contains(key);
+            boolean gold = goldKeys != null && key != null && goldKeys.contains(key);
+            boolean excluded = excludedKeys != null && key != null
+                    && excludedKeys.contains(key);
+            String mk = matchKeys != null && i < matchKeys.size()
+                    && matchKeys.get(i) != null && !matchKeys.get(i).isEmpty()
+                    ? matchKeys.get(i) : key;
+            if (tierOf(silver, gold, isAutoFavorite(mk, keywords),
+                    excluded, autoOn) == want) pool.add(i);
+        }
+        int[] out = new int[pool.size()];
+        for (int i = 0; i < pool.size(); i++) out[i] = pool.get(i);
+        return out;
+    }
+
+    /**
+     * Weighted boost pick: when both tier pools are non-empty the
+     * gold tier wins GOLD_BOOST_WEIGHT of every (3+1) turns in
+     * expectation (tierRand mod 4 < 3), then a uniform pick inside
+     * the chosen tier — so a handful of beloved pictures outrank a
+     * large silver pool instead of being diluted by it. One empty
+     * pool falls back to the other; both empty returns -1. Avoids
+     * an immediate repeat of current when any alternative exists
+     * (stepping inside the tier first, then across tiers).
+     */
+    public static int pickWeighted(int[] goldPool, int[] silverPool,
+                                   int current, int tierRand, int pickRand) {
+        boolean hasGold = goldPool != null && goldPool.length > 0;
+        boolean hasSilver = silverPool != null && silverPool.length > 0;
+        if (!hasGold && !hasSilver) return -1;
+        int[] chosen, other;
+        if (hasGold && hasSilver) {
+            int r = ((tierRand % (GOLD_BOOST_WEIGHT + SILVER_BOOST_WEIGHT))
+                    + GOLD_BOOST_WEIGHT + SILVER_BOOST_WEIGHT)
+                    % (GOLD_BOOST_WEIGHT + SILVER_BOOST_WEIGHT);
+            chosen = r < GOLD_BOOST_WEIGHT ? goldPool : silverPool;
+            other = chosen == goldPool ? silverPool : goldPool;
+        } else {
+            chosen = hasGold ? goldPool : silverPool;
+            other = new int[0];
+        }
+        int pick = pickFromPool(chosen, current, pickRand);
+        if (pick == current && other.length > 0) {
+            // Chosen tier held only the showing picture; cross tiers
+            // rather than repeat it.
+            int alt = pickFromPool(other, current, pickRand);
+            if (alt != current) return alt;
+        }
+        return pick;
     }
 
     /**

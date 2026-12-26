@@ -235,6 +235,93 @@ public class FavoritesPolicyTest {
         checkInt("pool null excludes = old behaviour",
                 FavoritesPolicy.boostedPool(keys, null, starred, null, true, KW).length, 3);
 
+        // v0.3.28 favorite tiers: manual wins, auto = gold, exclude
+        // suppresses only auto-gold, manual silver demotes auto.
+        int N = FavoritesPolicy.TIER_NONE, S = FavoritesPolicy.TIER_SILVER,
+            G = FavoritesPolicy.TIER_GOLD;
+        checkInt("tier none", FavoritesPolicy.tierOf(false, false, false, false, true), N);
+        checkInt("tier manual silver", FavoritesPolicy.tierOf(true, false, false, false, true), S);
+        checkInt("tier manual gold", FavoritesPolicy.tierOf(false, true, false, false, true), G);
+        checkInt("tier auto gold", FavoritesPolicy.tierOf(false, false, true, false, true), G);
+        checkInt("tier auto off", FavoritesPolicy.tierOf(false, false, true, false, false), N);
+        checkInt("tier excluded auto suppressed",
+                FavoritesPolicy.tierOf(false, false, true, true, true), N);
+        checkInt("tier manual silver demotes auto",
+                FavoritesPolicy.tierOf(true, false, true, false, true), S);
+        checkInt("tier manual gold beats exclude",
+                FavoritesPolicy.tierOf(false, true, true, true, true), G);
+        checkInt("tier manual silver beats exclude",
+                FavoritesPolicy.tierOf(true, false, true, true, true), S);
+        checkInt("tier manual gold beats silver set overlap",
+                FavoritesPolicy.tierOf(true, true, false, false, true), G);
+        checkInt("cycle none->silver", FavoritesPolicy.nextTier(N), S);
+        checkInt("cycle silver->gold", FavoritesPolicy.nextTier(S), G);
+        checkInt("cycle gold->none", FavoritesPolicy.nextTier(G), N);
+        check("tier labels", FavoritesPolicy.tierLabel(G).equals("gold")
+                && FavoritesPolicy.tierLabel(S).equals("silver")
+                && FavoritesPolicy.tierLabel(N).equals("none"), true);
+
+        // Tier pools: silver set = old stars, gold set + auto-gold.
+        java.util.List<String> tkeys = Arrays.asList(
+                "plain", "silver-pic", "gold-pic", "alex-family", "sam-excluded",
+                "kim-demoted");
+        Set<String> silverSet = new HashSet<>(Arrays.asList("silver-pic", "kim-demoted"));
+        Set<String> goldSet = new HashSet<>(Arrays.asList("gold-pic"));
+        Set<String> exclSet = new HashSet<>(Arrays.asList("sam-excluded"));
+        int[] goldPool = FavoritesPolicy.tierPool(tkeys, null, silverSet, goldSet,
+                exclSet, true, KW, G);
+        checkInt("gold pool size manual+auto", goldPool.length, 2);
+        checkInt("gold pool manual", goldPool[0], 2);
+        checkInt("gold pool auto", goldPool[1], 3);
+        int[] silverPool = FavoritesPolicy.tierPool(tkeys, null, silverSet, goldSet,
+                exclSet, true, KW, S);
+        checkInt("silver pool size incl demoted", silverPool.length, 2);
+        checkInt("silver pool [0]", silverPool[0], 1);
+        checkInt("silver pool demoted auto", silverPool[1], 5);
+        checkInt("gold pool auto off = manual only",
+                FavoritesPolicy.tierPool(tkeys, null, silverSet, goldSet,
+                        exclSet, false, KW, G).length, 1);
+        checkInt("tier pool null keys",
+                FavoritesPolicy.tierPool(null, null, silverSet, goldSet,
+                        exclSet, true, KW, G).length, 0);
+
+        // Weighted pick: gold 3 of 4 tier draws, silver 1 of 4.
+        int[] gp = {10, 11}, sp = {20, 21};
+        checkInt("weighted tierRand0 gold", FavoritesPolicy.pickWeighted(gp, sp, 0, 0, 0), 10);
+        checkInt("weighted tierRand1 gold", FavoritesPolicy.pickWeighted(gp, sp, 0, 1, 1), 11);
+        checkInt("weighted tierRand2 gold", FavoritesPolicy.pickWeighted(gp, sp, 0, 2, 0), 10);
+        checkInt("weighted tierRand3 silver", FavoritesPolicy.pickWeighted(gp, sp, 0, 3, 1), 21);
+        checkInt("weighted tierRand wraps", FavoritesPolicy.pickWeighted(gp, sp, 0, 7, 0), 20);
+        checkInt("weighted negative tierRand silver",
+                FavoritesPolicy.pickWeighted(gp, sp, 0, -1, 0), 20);
+        int goldDraws = 0;
+        for (int r = 0; r < 400; r++) {
+            int pick = FavoritesPolicy.pickWeighted(gp, sp, 0, r, r);
+            if (pick == 10 || pick == 11) goldDraws++;
+        }
+        checkInt("weighted 75% gold over 400 draws", goldDraws, 300);
+        checkInt("weighted gold only",
+                FavoritesPolicy.pickWeighted(gp, new int[0], 0, 3, 1), 11);
+        checkInt("weighted silver only",
+                FavoritesPolicy.pickWeighted(new int[0], sp, 0, 0, 0), 20);
+        checkInt("weighted both empty",
+                FavoritesPolicy.pickWeighted(new int[0], new int[0], 0, 0, 0), -1);
+        checkInt("weighted null pools",
+                FavoritesPolicy.pickWeighted(null, null, 0, 0, 0), -1);
+        checkInt("weighted avoids current in tier",
+                FavoritesPolicy.pickWeighted(gp, sp, 10, 0, 0), 11);
+        checkInt("weighted crosses tier vs repeat",
+                FavoritesPolicy.pickWeighted(new int[]{10}, sp, 10, 0, 0), 20);
+        checkInt("weighted single total may repeat",
+                FavoritesPolicy.pickWeighted(new int[]{10}, new int[0], 10, 0, 0), 10);
+        boolean weightedInPool = true;
+        for (int r = 0; r < 80; r++) {
+            int pick = FavoritesPolicy.pickWeighted(gp, sp, 11, r, r * 7);
+            if (pick == 11 || (pick != 10 && pick != 20 && pick != 21))
+                weightedInPool = false;
+        }
+        check("weighted never current, always in pool", weightedInPool, true);
+
         if (failures > 0) {
             System.out.println(failures + " favorites-policy test failure(s)");
             System.exit(1);

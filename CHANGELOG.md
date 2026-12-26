@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.3.28 — 2026-12-26
+
+- Favorite tiers: gold = most beloved, silver = secondary
+  favorites. Tapping the star (app, widget, notification shade)
+  cycles none -> silver -> gold -> none, with gold/silver/outline
+  star colors and tier toasts/labels. Priority-name pictures are
+  auto-gold; existing manual stars migrate to silver untouched
+  (favoriteKeys is now the silver set, new goldKeys set, kept
+  disjoint). A manual tier wins over auto: manual silver demotes
+  an auto-gold picture, excludes suppress only auto-gold, and
+  cycling an auto-gold picture to none excludes it. Three timers:
+  Gold stay (the old Favorites-stay pref), Silver stay (defaults
+  to the old favorites timer, so behavior is preserved until
+  separated), Everything else; scheduling, reschedule-on-change
+  and the advance guard all follow the showing picture's tier.
+  Boost turns pick gold vs silver weighted 3:1 when both pools
+  are non-empty (uniform within the chosen tier, no immediate
+  repeat, cross-tier rather than repeat), so beloved pictures
+  outrank a large silver pool while the rest of the folder still
+  cycles normally. Favorites manager gains Gold / Silver /
+  Auto-gold / Excluded sections with promote/demote and
+  remove/exclude/restore buttons; Diagnostics shows tier counts
+  and the current tier. Pure tier/weighted-pick/timer logic
+  unit-tested (tier matrix, 75% gold over 400 draws, tier timers).
+
 ## v0.3.27 — 2026-12-25
 
 - Offset-aware draw fix: a picture could sit shifted right with a

@@ -68,11 +68,22 @@ public final class NotifyPolicy {
         }
     }
 
-    /** Star action label mirrors the widget's star states. */
-    public static String starLabel(boolean starred, boolean boosted) {
-        if (starred) return "★ Starred";
-        if (boosted) return "★ Favorite";
+    // Favorite tiers (v0.3.28): values match FavoritesPolicy.TIER_*.
+    public static final int TIER_NONE = 0;
+    public static final int TIER_SILVER = 1;
+    public static final int TIER_GOLD = 2;
+
+    /** Star action label shows the current tier; tapping cycles
+     *  none -> silver -> gold -> none. */
+    public static String starLabel(int tier) {
+        if (tier == TIER_GOLD) return "★ Gold";
+        if (tier == TIER_SILVER) return "★ Silver";
         return "☆ Star";
+    }
+
+    /** Pre-tier label, kept for old callers/tests. */
+    @Deprecated public static String starLabel(boolean starred, boolean boosted) {
+        return starLabel(starred || boosted ? TIER_GOLD : TIER_NONE);
     }
 
     /** Notification title: the showing picture, or a sane placeholder. */
@@ -82,11 +93,18 @@ public final class NotifyPolicy {
         return prettyName.trim();
     }
 
-    /** Notification body: next-change countdown + favorite marker. */
-    public static String body(String nextChangeText, boolean favorite) {
+    /** Notification body: next-change countdown + tier marker. */
+    public static String body(String nextChangeText, int tier) {
         String base = nextChangeText == null || nextChangeText.isEmpty()
                 ? "Wallpaper controls" : capitalize(nextChangeText);
-        return favorite ? base + "  •  ★ favorite" : base;
+        if (tier == TIER_GOLD) return base + "  •  ★ gold favorite";
+        if (tier == TIER_SILVER) return base + "  •  ★ silver favorite";
+        return base;
+    }
+
+    /** Pre-tier body, kept for old callers/tests. */
+    @Deprecated public static String body(String nextChangeText, boolean favorite) {
+        return body(nextChangeText, favorite ? TIER_GOLD : TIER_NONE);
     }
 
     private static String capitalize(String s) {

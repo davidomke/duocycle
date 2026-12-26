@@ -61,20 +61,25 @@ public class NotifyPolicyTest {
         is(!a.equals(b) && !b.equals(c) && !c.equals(d) && !a.equals(d),
                 "status lines distinct");
 
-        // Star labels mirror widget states.
-        eq("★ Starred", NotifyPolicy.starLabel(true, true), "starred label");
-        eq("★ Starred", NotifyPolicy.starLabel(true, false), "starred label 2");
-        eq("★ Favorite", NotifyPolicy.starLabel(false, true), "auto label");
-        eq("☆ Star", NotifyPolicy.starLabel(false, false), "unstarred label");
+        // Star labels show the tier (v0.3.28); tap cycles tiers.
+        eq("★ Gold", NotifyPolicy.starLabel(NotifyPolicy.TIER_GOLD), "gold label");
+        eq("★ Silver", NotifyPolicy.starLabel(NotifyPolicy.TIER_SILVER), "silver label");
+        eq("☆ Star", NotifyPolicy.starLabel(NotifyPolicy.TIER_NONE), "none label");
+        eq("☆ Star", NotifyPolicy.starLabel(99), "unknown tier label");
 
         // Title/body shaping.
         eq("DuoCycle", NotifyPolicy.title(null), "title null");
         eq("DuoCycle", NotifyPolicy.title("  "), "title blank");
         eq("Moonlit hills", NotifyPolicy.title(" Moonlit hills "), "title trims");
         eq("Next change in 12m",
-                NotifyPolicy.body("next change in 12m", false), "body capitalizes");
-        eq("Next change in 12m  •  ★ favorite",
-                NotifyPolicy.body("next change in 12m", true), "body favorite");
+                NotifyPolicy.body("next change in 12m", NotifyPolicy.TIER_NONE),
+                "body capitalizes");
+        eq("Next change in 12m  •  ★ gold favorite",
+                NotifyPolicy.body("next change in 12m", NotifyPolicy.TIER_GOLD),
+                "body gold");
+        eq("Next change in 12m  •  ★ silver favorite",
+                NotifyPolicy.body("next change in 12m", NotifyPolicy.TIER_SILVER),
+                "body silver");
         eq("Wallpaper controls", NotifyPolicy.body(null, false), "body null");
         eq("Wallpaper controls", NotifyPolicy.body("", false), "body empty");
 

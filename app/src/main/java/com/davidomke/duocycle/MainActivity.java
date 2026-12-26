@@ -93,7 +93,7 @@ public class MainActivity extends Activity {
     private TextView diagText;
     private TextView diagHeader;
     private boolean diagExpanded = false;
-    private LinearLayout intervalRow, favIntervalRow, dimRow, sourceRow, photoSourceRow, boostRow, fitRow;
+    private LinearLayout intervalRow, favIntervalRow, silverIntervalRow, dimRow, sourceRow, photoSourceRow, boostRow, fitRow;
     private Switch shuffleSwitch;
     private Switch doubleTapSwitch;
     private Switch autoFavSwitch;
@@ -411,8 +411,9 @@ public class MainActivity extends Activity {
             }
         });
         prevNextRow.addView(prev);
-        // Star (v0.3.4): favorite/unfavorite what's showing. Gold ★ =
-        // starred, teal ★ = auto-favorite by name, ☆ = neither.
+        // Star (v0.3.28 tiers): tap cycles none -> silver -> gold ->
+        // none. Gold ★ = gold tier (manual or priority-name auto),
+        // silver ★ = silver tier, ☆ = neither.
         favButton = button("☆", false);
         favButton.setTextSize(24);
         LinearLayout.LayoutParams favLp = new LinearLayout.LayoutParams(
@@ -422,15 +423,18 @@ public class MainActivity extends Activity {
         favButton.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Store.Entry cur = Store.currentEntry(MainActivity.this);
-                Boolean nowStarred = Store.toggleFavoriteCurrent(
+                Integer tier = Store.cycleTierCurrent(
                         MainActivity.this, "app-star");
-                if (nowStarred != null && cur != null) {
-                    toast(nowStarred
-                            ? "★ Favorited: " + prettyName(cur.displayName())
-                                    + " — it'll come up more often"
-                            : "Removed star: " + prettyName(cur.displayName())
-                                    + (Store.isBoosted(MainActivity.this, cur)
-                                            ? " (still auto-favorite by name)" : ""));
+                if (tier != null && cur != null) {
+                    toast(tier == FavoritesPolicy.TIER_GOLD
+                            ? "★ Gold favorite: " + prettyName(cur.displayName())
+                                    + " — most beloved, comes up most"
+                            : tier == FavoritesPolicy.TIER_SILVER
+                                    ? "★ Silver favorite: "
+                                            + prettyName(cur.displayName())
+                                            + " — tap again for gold"
+                                    : "Removed star: "
+                                            + prettyName(cur.displayName()));
                 }
                 refreshAll();
             }
@@ -509,10 +513,16 @@ public class MainActivity extends Activity {
         LinearLayout cycle = card();
         cycle.addView(eyebrow("CYCLE"));
         addSpace(cycle, 10);
-        cycle.addView(text("Favorites stay", 16.5f, TEXT, true));
-        cycle.addView(text("Starred and priority-name pictures", 13.5f, MUTED, false));
+        cycle.addView(text("★ Gold stay", 16.5f, TEXT, true));
+        cycle.addView(text("Most beloved: gold stars + priority-name pictures",
+                13.5f, MUTED, false));
         favIntervalRow = chipRow();
         cycle.addView(favIntervalRow);
+        addSpace(cycle, 10);
+        cycle.addView(text("★ Silver stay", 16.5f, TEXT, true));
+        cycle.addView(text("Secondary favorites: silver stars", 13.5f, MUTED, false));
+        silverIntervalRow = chipRow();
+        cycle.addView(silverIntervalRow);
         addSpace(cycle, 10);
         cycle.addView(text("Everything else", 16.5f, TEXT, true));
         intervalRow = chipRow();
@@ -549,14 +559,16 @@ public class MainActivity extends Activity {
         cycle.addView(shuffleRow);
         addSpace(cycle, 12);
         // Favorites boost: every Nth advance picks from the boosted
-        // pool (starred + priority-name matches) so the user's favorite
+        // pools (gold/silver tiers) so the user's favorite
         // people surface more often in a big folder.
         cycle.addView(text("★ Favorites boost", 16.5f, TEXT, true));
         cycle.addView(text(
-                "Every Nth change, DuoCycle picks from your favorites "
-                        + "instead — starred pictures (tap the ☆ here or on "
-                        + "the widget) plus auto-favorites below. The rest "
-                        + "of the folder still cycles normally.",
+                "Every Nth change, DuoCycle picks a favorite instead. "
+                        + "Tap the ☆ to cycle a picture silver, then gold. "
+                        + "Boost turns favor gold 3-to-1 over silver, so "
+                        + "your most beloved pictures come up most, silver "
+                        + "favorites still visit, and the rest of the folder "
+                        + "cycles normally as an occasional surprise.",
                 13.5f, MUTED, false));
         boostRow = chipRow();
         cycle.addView(boostRow);
@@ -577,10 +589,10 @@ public class MainActivity extends Activity {
         autoFavLabels.setOrientation(LinearLayout.VERTICAL);
         autoFavLabels.setLayoutParams(new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        autoFavLabels.addView(text("Auto-favorite by name", 16.5f, TEXT, true));
+        autoFavLabels.addView(text("Auto-gold by name", 16.5f, TEXT, true));
         autoFavLabels.addView(text(
                 "Pictures whose filename contains one of your priority "
-                        + "names below, as a word, join the favorites pool "
+                        + "names below, as a word, become gold favorites "
                         + "automatically.",
                 13.5f, MUTED, false));
         autoFavRow.addView(autoFavLabels);
@@ -596,7 +608,7 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) {
                 boolean nowOn = autoFavSwitch.isChecked();
                 Store.setAutoFavorites(MainActivity.this, nowOn);
-                toast(nowOn ? "Auto-favorite names on" : "Auto-favorite names off");
+                toast(nowOn ? "Auto-gold names on" : "Auto-gold names off");
                 refreshAll();
             }
         });
@@ -606,8 +618,8 @@ public class MainActivity extends Activity {
         cycle.addView(text("Priority names", 16.5f, TEXT, true));
         cycle.addView(text(
                 "Comma-separated, one word each. Any picture with one of "
-                        + "these names in its filename gets priority "
-                        + "treatment — e.g. Alex, Sam, family.",
+                        + "these names in its filename becomes a gold "
+                        + "favorite — e.g. Alex, Sam, family.",
                 13.5f, MUTED, false));
         priorityNamesInput = new EditText(this);
         priorityNamesInput.setTextSize(17);
@@ -959,21 +971,22 @@ public class MainActivity extends Activity {
     private String favStateKey() {
         Store.Entry cur = Store.currentEntry(this);
         if (cur == null) return "none";
-        return cur.prefix + "|" + Store.isStarred(this, cur)
-                + "|" + Store.isBoosted(this, cur);
+        return cur.prefix + "|" + Store.tierOf(this, cur)
+                + "|" + Store.manualTier(this, cur);
     }
 
     private void updateNowDetail() {
         long remain = Store.nextChange(this) - System.currentTimeMillis();
         if (remain < 0) remain = 0;
         Store.Entry cur = Store.currentEntry(this);
-        String fav = "";
-        if (cur != null && Store.isStarred(this, cur)) fav = "  •  ★ favorite";
-        else if (cur != null && Store.isBoosted(this, cur)) fav = "  •  ★ auto-favorite";
+        int tier = Store.tierOf(this, cur);
+        String fav = tier == FavoritesPolicy.TIER_GOLD ? "  •  ★ gold"
+                : tier == FavoritesPolicy.TIER_SILVER ? "  •  ★ silver" : "";
         nowDetail.setText(String.format(Locale.US,
                 "Next change in %d:%02d  •  %s stay %d min%s%s",
                 remain / 60000, (remain % 60000) / 1000,
-                Store.currentIsFavorite(this) ? "favorites" : "others",
+                tier == FavoritesPolicy.TIER_GOLD ? "gold"
+                        : tier == FavoritesPolicy.TIER_SILVER ? "silver" : "others",
                 Store.scheduledIntervalMin(this),
                 Store.shuffle(this) ? "  •  shuffled" : "", fav));
     }
@@ -993,19 +1006,21 @@ public class MainActivity extends Activity {
         headerStatus.setText(pairs + (pairs == 1 ? " pair" : " pairs")
                 + (singles > 0 ? " + " + singles + " singles" : "")
                 + "  •  " + (dual ? "Dual-screen" : "Single-screen")
-                + "  •  ★ " + Store.favoriteIntervalMin(this)
-                + " min / others " + Store.intervalMin(this) + " min");
+                + "  •  ★ gold " + Store.goldIntervalMin(this)
+                + " / silver " + Store.silverIntervalMin(this)
+                + " / others " + Store.intervalMin(this) + " min");
 
         nowName.setText(cur == null ? "Nothing yet" : prettyName(cur.displayName()));
         updateNowDetail();
         updateThumbnails(cur);
         lastSeenFavState = favStateKey();
         if (favButton != null) {
-            boolean starred = Store.isStarred(this, cur);
-            boolean boosted = Store.isBoosted(this, cur);
-            favButton.setText(boosted ? "★" : "☆");
-            favButton.setTextColor(starred ? Color.rgb(255, 201, 77)
-                    : boosted ? Color.rgb(0, 200, 195) : Color.WHITE);
+            int tier = Store.tierOf(this, cur);
+            favButton.setText(tier != FavoritesPolicy.TIER_NONE ? "★" : "☆");
+            favButton.setTextColor(tier == FavoritesPolicy.TIER_GOLD
+                    ? Color.rgb(255, 201, 77)
+                    : tier == FavoritesPolicy.TIER_SILVER
+                            ? Color.rgb(192, 200, 216) : Color.WHITE);
         }
         Store.FavCounts fc = Store.favCounts(this);
         if (viewFavoritesButton != null) {
@@ -1014,15 +1029,16 @@ public class MainActivity extends Activity {
         }
         if (favCountsText != null) {
             favCountsText.setText(fc.boosted == 0
-                    ? "Favorites pool is empty — star a picture, or set "
-                            + "Priority names below. A name matches when it "
-                            + "appears as a word in the filename or its "
-                            + "subfolder, e.g. alex-beach.jpg or Alex/IMG_1234.jpg."
-                    : "Favorites pool: " + fc.boosted + " of " + fc.total
-                            + "  (★ " + fc.starred + " starred, " + fc.auto
-                            + " auto by name"
-                            + (fc.excluded > 0 ? ", " + fc.excluded + " excluded" : "")
-                            + ")");
+                    ? "No favorites yet — tap the ☆ to make a picture "
+                            + "silver (again for gold), or set Priority "
+                            + "names below for auto-gold. A name matches "
+                            + "when it appears as a word in the filename or "
+                            + "its subfolder, e.g. alex-beach.jpg or "
+                            + "Alex/IMG_1234.jpg."
+                    : "Favorites: ★ " + fc.gold + " gold (" + fc.autoGold
+                            + " auto by name), ★ " + fc.silver + " silver"
+                            + "  •  " + fc.boosted + " of " + fc.total
+                            + (fc.excluded > 0 ? "  •  " + fc.excluded + " excluded" : ""));
         }
 
         if (noFolder) {
@@ -1034,8 +1050,8 @@ public class MainActivity extends Activity {
             folderDetail.setText(pairs + (pairs == 1 ? " pair" : " pairs")
                     + (singles > 0 ? ", " + singles + " singles" : "")
                     + " found. Pairs are matched by their -top / -bottom names. "
-                    + "★ " + fc.starred + " starred, " + fc.auto + " auto-favorites, "
-                    + fc.boosted + " in the boost pool.");
+                    + "★ " + fc.gold + " gold, ★ " + fc.silver + " silver, "
+                    + fc.boosted + " in the boost pools.");
         }
 
         singleNote.setText(dual
@@ -1112,15 +1128,30 @@ public class MainActivity extends Activity {
         favIntervalRow.removeAllViews();
         final int[] favIntervals = {5, 15, 30, 60, 120};
         for (final int mins : favIntervals) {
-            final boolean selected = Store.favoriteIntervalMin(this) == mins;
+            final boolean selected = Store.goldIntervalMin(this) == mins;
             favIntervalRow.addView(chip(mins + " min", selected, new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    if (selected) { toast("Favorites already stay " + mins + " min"); return; }
-                    Store.setFavoriteIntervalMin(MainActivity.this, mins);
-                    toast("Favorites stay " + mins + " min");
+                    if (selected) { toast("Gold already stays " + mins + " min"); return; }
+                    Store.setGoldIntervalMin(MainActivity.this, mins);
+                    toast("Gold favorites stay " + mins + " min");
                     refreshAll();
                 }
             }));
+        }
+        if (silverIntervalRow != null) {
+            silverIntervalRow.removeAllViews();
+            for (final int mins : favIntervals) {
+                final boolean selected = Store.silverIntervalMin(this) == mins;
+                silverIntervalRow.addView(chip(mins + " min", selected,
+                        new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (selected) { toast("Silver already stays " + mins + " min"); return; }
+                        Store.setSilverIntervalMin(MainActivity.this, mins);
+                        toast("Silver favorites stay " + mins + " min");
+                        refreshAll();
+                    }
+                }));
+            }
         }
         intervalRow.removeAllViews();
         final int[] intervals = {1, 5, 15, 30, 60};
@@ -1264,10 +1295,11 @@ public class MainActivity extends Activity {
         sb.append(seen == null || seen.isEmpty()
                 ? "  (none yet — set DuoCycle as live wallpaper first)\n"
                 : indent(seen));
-        sb.append("Timers: favorites stay ").append(Store.favoriteIntervalMin(this))
+        sb.append("Timers: gold stay ").append(Store.goldIntervalMin(this))
+          .append(" min, silver stay ").append(Store.silverIntervalMin(this))
           .append(" min, everything else ").append(Store.intervalMin(this))
-          .append(" min; current picture is ")
-          .append(Store.currentIsFavorite(this) ? "a favorite" : "not a favorite")
+          .append(" min; current tier=")
+          .append(FavoritesPolicy.tierLabel(Store.currentTier(this)))
           .append(" (scheduled ").append(Store.scheduledIntervalMin(this))
           .append(" min)\n");
         sb.append("Notification controls: ")
@@ -1285,15 +1317,17 @@ public class MainActivity extends Activity {
                   ? "(none yet)" : lastDraw).append("\n");
         Store.FavCounts fc = Store.favCounts(this);
         sb.append("Favorites boost: ").append(FavoritesPolicy.boostLabel(Store.boostEvery(this)))
-          .append("  •  pool ").append(fc.boosted).append(" of ").append(fc.total)
-          .append(" (★ ").append(fc.starred).append(" starred, ")
-          .append(fc.auto).append(" auto by name, auto ")
-          .append(Store.autoFavorites(this) ? "ON" : "OFF").append(")")
+          .append("  •  pools ").append(fc.boosted).append(" of ").append(fc.total)
+          .append(" (★ gold ").append(fc.gold).append(" [manual ")
+          .append(fc.manualGold).append(" + auto ").append(fc.autoGold)
+          .append("], ★ silver ").append(fc.silver)
+          .append(", auto-gold ").append(Store.autoFavorites(this) ? "ON" : "OFF")
+          .append(", excluded ").append(fc.excluded).append(")")
           .append("  •  advance #")
           .append(Store.prefs(this).getInt("advanceCounter", 0)).append("\n");
         if (Store.boostEvery(this) > 0 && fc.boosted == 0) {
             sb.append("  ⚠ Boosted pool is empty: boost turns fall back to normal "
-                    + "advance until a picture is starred or auto-favorite names match.\n");
+                    + "advance until a picture is starred or priority names match.\n");
         }
         if (fc.auto == 0 && !Store.priorityKeywords(this).isEmpty()) {
             sb.append("  Priority names match 0 of ").append(fc.total)
@@ -1304,8 +1338,12 @@ public class MainActivity extends Activity {
         Store.Entry curEntry = Store.currentEntry(this);
         if (curEntry != null) {
             sb.append("Current: ").append(curEntry.prefix)
-              .append(Store.isStarred(this, curEntry) ? " ★ starred" : "")
-              .append(Store.isAutoFavorite(this, curEntry) ? " (auto-favorite name)" : "")
+              .append(" tier=").append(FavoritesPolicy.tierLabel(
+                      Store.tierOf(this, curEntry)))
+              .append(" manual=").append(FavoritesPolicy.tierLabel(
+                      Store.manualTier(this, curEntry)))
+              .append(Store.isAutoFavorite(this, curEntry) ? " (priority name)" : "")
+              .append(Store.isExcluded(this, curEntry) ? " (excluded)" : "")
               .append("\n");
         }
         sb.append("Priority names: \"").append(Store.priorityNamesText(this))
@@ -1703,40 +1741,63 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    // ---------------- favorites manager (v0.3.18) ----------------
+    // ---------------- favorites manager (v0.3.18, tiers v0.3.28) ----------------
     private static final class FavItem {
         int index;
         Store.Entry entry;
-        boolean starred, auto, excluded;
+        int manualTier;      // FavoritesPolicy.TIER_*
+        int tier;            // effective tier
+        boolean auto, excluded;
         String keyword;
+        String section;      // Gold / Silver / Auto-gold / Excluded
+        String header;       // non-null = section header row
     }
 
-    /** Starred first, then auto-by-name, excluded last; folder order
-     *  within each group. Auto items show even when the auto toggle is
-     *  off (labeled), so the list always explains the pool. */
+    /** Sections in order: manual Gold, manual Silver, Auto-gold
+     *  (priority name, no manual tier), Excluded last; folder order
+     *  within each. Auto items show even when the auto toggle is off
+     *  (labeled), so the list always explains the pools. */
     private java.util.List<FavItem> favoriteItems() {
         java.util.List<Store.Entry> entries = Store.loadEntries(this);
-        java.util.Set<String> stars = Store.favoriteKeys(this);
+        java.util.Set<String> silver = Store.favoriteKeys(this);
+        java.util.Set<String> gold = Store.goldKeys(this);
         java.util.Set<String> excluded = Store.excludedKeys(this);
         java.util.List<String> keywords = Store.priorityKeywords(this);
-        java.util.List<FavItem> starred = new java.util.ArrayList<>();
-        java.util.List<FavItem> auto = new java.util.ArrayList<>();
-        java.util.List<FavItem> excl = new java.util.ArrayList<>();
+        boolean autoOn = Store.autoFavorites(this);
+        java.util.Map<String, java.util.List<FavItem>> bySection =
+                new java.util.LinkedHashMap<>();
+        for (String name : new String[]{"Gold", "Silver", "Auto-gold", "Excluded"}) {
+            bySection.put(name, new java.util.ArrayList<FavItem>());
+        }
         for (int i = 0; i < entries.size(); i++) {
             Store.Entry e = entries.get(i);
             FavItem it = new FavItem();
             it.index = i;
             it.entry = e;
-            it.starred = e.prefix != null && stars.contains(e.prefix);
+            boolean ms = e.prefix != null && silver.contains(e.prefix);
+            boolean mg = e.prefix != null && gold.contains(e.prefix);
+            it.manualTier = mg ? FavoritesPolicy.TIER_GOLD
+                    : ms ? FavoritesPolicy.TIER_SILVER : FavoritesPolicy.TIER_NONE;
             it.excluded = e.prefix != null && excluded.contains(e.prefix);
             it.keyword = FavoritesPolicy.matchedKeyword(e.matchText(), keywords);
             it.auto = it.keyword != null;
-            if (it.starred) starred.add(it);
-            else if (it.auto && it.excluded) excl.add(it);
-            else if (it.auto) auto.add(it);
+            it.tier = FavoritesPolicy.tierOf(ms, mg, it.auto, it.excluded, autoOn);
+            if (mg) it.section = "Gold";
+            else if (ms) it.section = "Silver";
+            else if (it.auto && it.excluded) it.section = "Excluded";
+            else if (it.auto) it.section = "Auto-gold";
+            else continue;
+            bySection.get(it.section).add(it);
         }
         java.util.List<FavItem> out = new java.util.ArrayList<>();
-        out.addAll(starred); out.addAll(auto); out.addAll(excl);
+        for (java.util.Map.Entry<String, java.util.List<FavItem>> sec
+                : bySection.entrySet()) {
+            if (sec.getValue().isEmpty()) continue;
+            FavItem head = new FavItem();
+            head.header = sec.getKey() + "  (" + sec.getValue().size() + ")";
+            out.add(head);
+            out.addAll(sec.getValue());
+        }
         return out;
     }
 
@@ -1773,7 +1834,7 @@ public class MainActivity extends Activity {
         }
         adapter.reload();
         dialog.show();
-        Store.log(this, "favorites manager opened: " + adapter.getCount() + " items");
+        Store.log(this, "favorites manager opened: " + adapter.getCount() + " rows");
     }
 
     private final class FavAdapter extends BaseAdapter {
@@ -1796,29 +1857,55 @@ public class MainActivity extends Activity {
             items = favoriteItems();
             Store.FavCounts fc = Store.favCounts(MainActivity.this);
             header.setText(items.isEmpty()
-                    ? "No favorites yet — star a picture with the ☆ above, "
-                            + "or set Priority names and pictures matching "
-                            + "them will appear here."
-                    : fc.boosted + " in the boost pool of " + fc.total
-                            + "  •  ★ " + fc.starred + " starred, " + fc.auto
-                            + " auto by name"
-                            + (fc.excluded > 0 ? ", " + fc.excluded + " excluded" : "")
+                    ? "No favorites yet — tap the ☆ to make a picture "
+                            + "silver (again for gold), or set Priority "
+                            + "names and matching pictures become auto-gold."
+                    : "★ " + fc.gold + " gold (" + fc.autoGold
+                            + " auto by name)  •  ★ " + fc.silver + " silver"
+                            + "  •  " + fc.boosted + " of " + fc.total
+                            + (fc.excluded > 0 ? "  •  " + fc.excluded + " excluded" : "")
                             + (Store.autoFavorites(MainActivity.this)
-                                    ? "" : "  •  auto-favorite is OFF")
-                            + "\nTap a picture to show it now.");
+                                    ? "" : "  •  auto-gold is OFF")
+                            + "\nBoost turns favor gold 3-to-1 over silver. "
+                            + "Tap a picture to show it now.");
             notifyDataSetChanged();
         }
 
         @Override public int getCount() { return items.size(); }
         @Override public Object getItem(int pos) { return items.get(pos); }
         @Override public long getItemId(int pos) { return pos; }
+        @Override public boolean isEnabled(int pos) {
+            return items.get(pos).header == null;
+        }
 
         @Override public View getView(int pos, View convert, ViewGroup parent) {
             final FavItem it = items.get(pos);
+            if (it.header != null) {
+                TextView head;
+                if (convert instanceof TextView
+                        && "favHeader".equals(convert.getTag())) {
+                    head = (TextView) convert;
+                } else {
+                    head = text("", 15, TEXT, true);
+                    head.setTag("favHeader");
+                    head.setPadding(dp(4), dp(12), dp(4), dp(2));
+                }
+                boolean goldSec = it.header.startsWith("Gold")
+                        || it.header.startsWith("Auto-gold");
+                head.setText((goldSec ? "★ " : it.header.startsWith("Silver")
+                        ? "★ " : "") + it.header);
+                head.setTextColor(it.header.startsWith("Gold")
+                        ? Color.rgb(255, 201, 77)
+                        : it.header.startsWith("Silver")
+                                ? Color.rgb(192, 200, 216)
+                                : it.header.startsWith("Auto-gold")
+                                        ? Color.rgb(255, 201, 77) : FAINT);
+                return head;
+            }
             LinearLayout row;
             ImageView thumb;
             TextView name, reason;
-            Button action;
+            Button action, action2;
             if (convert instanceof LinearLayout
                     && convert.getTag() instanceof Object[]) {
                 row = (LinearLayout) convert;
@@ -1827,6 +1914,7 @@ public class MainActivity extends Activity {
                 name = (TextView) parts[1];
                 reason = (TextView) parts[2];
                 action = (Button) parts[3];
+                action2 = (Button) parts[4];
             } else {
                 row = new LinearLayout(MainActivity.this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1860,54 +1948,136 @@ public class MainActivity extends Activity {
                 reason = text("", 12.5f, MUTED, false);
                 labels.addView(reason);
                 row.addView(labels);
+                LinearLayout buttons = new LinearLayout(MainActivity.this);
+                buttons.setOrientation(LinearLayout.VERTICAL);
                 action = button("", false);
-                action.setTextSize(13.5f);
-                action.setMinHeight(dp(44));
-                action.setPadding(dp(10), dp(6), dp(10), dp(6));
-                LinearLayout.LayoutParams actLp = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT);
-                actLp.setMargins(dp(8), 0, 0, 0);
-                action.setLayoutParams(actLp);
-                row.addView(action);
-                row.setTag(new Object[]{thumb, name, reason, action});
+                action2 = button("", false);
+                for (Button b : new Button[]{action, action2}) {
+                    b.setTextSize(13f);
+                    b.setMinHeight(dp(40));
+                    b.setPadding(dp(10), dp(4), dp(10), dp(4));
+                    LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT);
+                    blp.setMargins(dp(8), dp(2), 0, dp(2));
+                    b.setLayoutParams(blp);
+                    buttons.addView(b);
+                }
+                row.addView(buttons);
+                row.setTag(new Object[]{thumb, name, reason, action, action2});
             }
-            boolean dimmed = it.excluded && !it.starred;
+            boolean dimmed = "Excluded".equals(it.section);
             row.setAlpha(dimmed ? 0.55f : 1f);
             name.setText(prettyName(it.entry.displayName()));
             String kw = it.keyword == null ? "" : " “" + it.keyword + "”";
-            reason.setText(it.starred
-                    ? "★ Starred by you" + (it.auto ? "  •  also matches" + kw : "")
-                    : it.excluded
-                            ? "Excluded — matches" + kw + " but kept out of the pool"
-                            : "Auto-favorite — filename matches" + kw);
-            reason.setTextColor(it.starred ? Color.rgb(255, 201, 77)
-                    : dimmed ? FAINT : Color.rgb(0, 200, 195));
-            action.setText(it.starred ? "Remove star"
-                    : it.excluded ? "Restore" : "Exclude");
-            action.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    if (it.starred) {
-                        Store.setStarred(MainActivity.this, it.entry, false,
+            if ("Gold".equals(it.section)) {
+                reason.setText("★ Gold — starred by you"
+                        + (it.auto ? "  •  also matches" + kw : ""));
+                reason.setTextColor(Color.rgb(255, 201, 77));
+            } else if ("Silver".equals(it.section)) {
+                reason.setText("★ Silver — starred by you"
+                        + (it.auto ? "  •  also matches" + kw : ""));
+                reason.setTextColor(Color.rgb(192, 200, 216));
+            } else if ("Auto-gold".equals(it.section)) {
+                reason.setText("★ Auto-gold — filename matches" + kw
+                        + (Store.autoFavorites(MainActivity.this)
+                                ? "" : " (auto-gold OFF)"));
+                reason.setTextColor(Color.rgb(255, 201, 77));
+            } else {
+                reason.setText("Excluded — matches" + kw
+                        + " but kept out of the pools");
+                reason.setTextColor(FAINT);
+            }
+            // Tier buttons per section: promote/demote + remove/exclude.
+            final String pretty = prettyName(it.entry.displayName());
+            if ("Gold".equals(it.section)) {
+                action.setText("Silver");
+                action.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        Store.setTier(MainActivity.this, it.entry,
+                                FavoritesPolicy.TIER_SILVER, false,
                                 "favorites-manager");
-                        toast("Removed star: " + prettyName(it.entry.displayName())
+                        toast("★ Silver favorite: " + pretty);
+                        reload(); refreshAll();
+                    }
+                });
+                action2.setText("Remove");
+                action2.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        Store.setTier(MainActivity.this, it.entry,
+                                FavoritesPolicy.TIER_NONE, false,
+                                "favorites-manager");
+                        toast("Removed star: " + pretty
                                 + (it.auto && !it.excluded
-                                        ? " (still auto-favorite by name)" : ""));
-                    } else if (it.excluded) {
-                        Store.setExcluded(MainActivity.this, it.entry, false,
+                                        ? " (still auto-gold by name)" : ""));
+                        reload(); refreshAll();
+                    }
+                });
+            } else if ("Silver".equals(it.section)) {
+                action.setText("Gold");
+                action.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        Store.setTier(MainActivity.this, it.entry,
+                                FavoritesPolicy.TIER_GOLD, false,
                                 "favorites-manager");
-                        toast("Restored to favorites: "
-                                + prettyName(it.entry.displayName()));
-                    } else {
+                        toast("★ Gold favorite: " + pretty);
+                        reload(); refreshAll();
+                    }
+                });
+                action2.setText("Remove");
+                action2.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        Store.setTier(MainActivity.this, it.entry,
+                                FavoritesPolicy.TIER_NONE, false,
+                                "favorites-manager");
+                        toast("Removed star: " + pretty
+                                + (it.auto && !it.excluded
+                                        ? " (still auto-gold by name)" : ""));
+                        reload(); refreshAll();
+                    }
+                });
+            } else if ("Auto-gold".equals(it.section)) {
+                action.setText("Silver");
+                action.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        Store.setTier(MainActivity.this, it.entry,
+                                FavoritesPolicy.TIER_SILVER, false,
+                                "favorites-manager");
+                        toast("★ Silver favorite: " + pretty
+                                + " (demoted from auto-gold)");
+                        reload(); refreshAll();
+                    }
+                });
+                action2.setText("Exclude");
+                action2.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
                         Store.setExcluded(MainActivity.this, it.entry, true,
                                 "favorites-manager");
-                        toast("Excluded from favorites pool: "
-                                + prettyName(it.entry.displayName()));
+                        toast("Excluded from favorites: " + pretty);
+                        reload(); refreshAll();
                     }
-                    reload();
-                    refreshAll();
-                }
-            });
+                });
+            } else { // Excluded
+                action.setText("Restore");
+                action.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        Store.setExcluded(MainActivity.this, it.entry, false,
+                                "favorites-manager");
+                        toast("Restored to auto-gold: " + pretty);
+                        reload(); refreshAll();
+                    }
+                });
+                action2.setText("Silver");
+                action2.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        Store.setTier(MainActivity.this, it.entry,
+                                FavoritesPolicy.TIER_SILVER, false,
+                                "favorites-manager");
+                        toast("★ Silver favorite: " + pretty);
+                        reload(); refreshAll();
+                    }
+                });
+            }
             row.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     String shown = Store.showEntry(MainActivity.this,

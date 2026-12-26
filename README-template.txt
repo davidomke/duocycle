@@ -1,7 +1,21 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: v0.3.27, github.com/davidomke/duocycle
+Status: v0.3.28, github.com/davidomke/duocycle
+  - FAVORITE TIERS (v0.3.28): gold = most beloved, silver =
+    secondary favorites. Tap the star (app, widget, or shade) to
+    cycle a picture none -> silver -> gold -> none; the star shows
+    gold, silver, or outline. Priority-name pictures are auto-gold;
+    your existing stars become silver, untouched. Three timers in
+    the CYCLE card: Gold stay (your old Favorites-stay setting),
+    Silver stay (starts at that same value), Everything else.
+    Boost turns favor gold 3-to-1 over silver when both exist, so
+    beloved pictures come up most, silver still visits, and the
+    rest of the folder stays an occasional surprise. View
+    favorites now has Gold / Silver / Auto-gold / Excluded
+    sections with promote/demote buttons; a manual silver demotes
+    an auto-gold picture, and cycling an auto-gold picture to
+    none excludes it. Diagnostics shows tier counts + current tier.
   - OFFSET-AWARE DRAW (v0.3.27): fixes a picture shifted right
     with a flat solid column down the left of both Duo screens.
     A launcher can give the wallpaper a scrolling surface wider

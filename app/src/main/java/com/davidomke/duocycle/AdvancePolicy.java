@@ -59,6 +59,26 @@ public final class AdvancePolicy {
         return nowMs + intervalForClass(favorite, favoriteMin, otherMin) * 60000L;
     }
 
+    // Favorite tiers (v0.3.28): values match FavoritesPolicy.TIER_*.
+    public static final int CLASS_OTHER = 0;
+    public static final int CLASS_SILVER = 1;
+    public static final int CLASS_GOLD = 2;
+
+    /** Timer for a picture by favorite tier: gold stay, silver stay,
+     *  or everything-else. Gold/silver use the favorites chip set
+     *  (legacy 1 stays legal); unknown tiers read as everything-else. */
+    public static int intervalForTier(int tier, int goldMin,
+                                      int silverMin, int otherMin) {
+        if (tier == CLASS_GOLD) return clampFavoriteIntervalMin(goldMin);
+        if (tier == CLASS_SILVER) return clampFavoriteIntervalMin(silverMin);
+        return clampIntervalMin(otherMin);
+    }
+
+    public static long nextChangeForTier(long nowMs, int tier, int goldMin,
+                                         int silverMin, int otherMin) {
+        return nowMs + intervalForTier(tier, goldMin, silverMin, otherMin) * 60000L;
+    }
+
     public static boolean isDue(long nowMs, long nextChangeMs) {
         return nextChangeMs != 0L && nowMs >= nextChangeMs;
     }

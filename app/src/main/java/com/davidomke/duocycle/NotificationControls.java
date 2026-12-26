@@ -105,8 +105,7 @@ public final class NotificationControls {
         Store.Entry cur = Store.currentEntry(ctx);
         String name = cur == null ? null
                 : WidgetProvider.prettyName(cur.displayName());
-        boolean starred = Store.isStarred(ctx, cur);
-        boolean boosted = Store.isBoosted(ctx, cur);
+        int tier = Store.tierOf(ctx, cur);
 
         Intent open = new Intent(ctx, MainActivity.class);
         open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -119,7 +118,7 @@ public final class NotificationControls {
                 .setContentText(NotifyPolicy.body(
                         Countdown.formatNextChange(System.currentTimeMillis(),
                                 Store.nextChange(ctx)),
-                        boosted))
+                        tier))
                 .setSubText("DuoCycle")
                 .setContentIntent(openPi)
                 .setOngoing(true)
@@ -130,7 +129,7 @@ public final class NotificationControls {
                 .setColor(0xFF7C4DDC)
                 .addAction(action(ctx, 12, ACTION_PREV, "‹ Prev"))
                 .addAction(action(ctx, 13, ACTION_FAV,
-                        NotifyPolicy.starLabel(starred, boosted)))
+                        NotifyPolicy.starLabel(tier)))
                 .addAction(action(ctx, 14, ACTION_NEXT, "Next ›"));
         // Lock screen shows this generic version, never the filename.
         b.setPublicVersion(new Notification.Builder(ctx, CHANNEL_ID)
@@ -195,16 +194,16 @@ public final class NotificationControls {
                 } else if (ACTION_FAV.equals(action)) {
                     Store.log(ctx, "notification star tapped");
                     Store.Entry cur = Store.currentEntry(ctx);
-                    Boolean nowStarred =
-                            Store.toggleFavoriteCurrent(ctx, "notification-star");
-                    if (nowStarred != null && cur != null) {
+                    Integer tier =
+                            Store.cycleTierCurrent(ctx, "notification-star");
+                    if (tier != null && cur != null) {
                         String name = WidgetProvider.prettyName(cur.displayName());
-                        Toast.makeText(ctx, nowStarred
-                                        ? "★ Favorited: " + name
-                                        : "Removed star: " + name
-                                                + (Store.isBoosted(ctx, cur)
-                                                        ? " (still auto-favorite by name)"
-                                                        : ""),
+                        Toast.makeText(ctx,
+                                tier == FavoritesPolicy.TIER_GOLD
+                                        ? "★ Gold favorite: " + name
+                                        : tier == FavoritesPolicy.TIER_SILVER
+                                                ? "★ Silver favorite: " + name
+                                                : "Removed star: " + name,
                                 Toast.LENGTH_SHORT).show();
                     }
                 } else {

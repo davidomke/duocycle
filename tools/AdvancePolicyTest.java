@@ -176,6 +176,41 @@ public class AdvancePolicyTest {
                 AdvancePolicy.historyTop(big)[0],
                 AdvancePolicy.HISTORY_MAX + 24);
 
+        // v0.3.28 tier timers: gold 60 / silver 30 / others 15.
+        checkInt("gold tier timer",
+                AdvancePolicy.intervalForTier(AdvancePolicy.CLASS_GOLD, 60, 30, 15), 60);
+        checkInt("silver tier timer",
+                AdvancePolicy.intervalForTier(AdvancePolicy.CLASS_SILVER, 60, 30, 15), 30);
+        checkInt("other tier timer",
+                AdvancePolicy.intervalForTier(AdvancePolicy.CLASS_OTHER, 60, 30, 15), 15);
+        checkInt("unknown tier = other",
+                AdvancePolicy.intervalForTier(99, 60, 30, 15), 15);
+        checkInt("gold 120 legal",
+                AdvancePolicy.intervalForTier(AdvancePolicy.CLASS_GOLD, 120, 30, 15), 120);
+        checkInt("silver legacy 1 legal",
+                AdvancePolicy.intervalForTier(AdvancePolicy.CLASS_SILVER, 60, 1, 15), 1);
+        checkInt("silver corrupt -> 15",
+                AdvancePolicy.intervalForTier(AdvancePolicy.CLASS_SILVER, 60, 2, 15), 15);
+        checkInt("migrated silver = old favorites timer",
+                AdvancePolicy.intervalForTier(AdvancePolicy.CLASS_SILVER, 60, 60, 15), 60);
+        long tierT0 = 1700000000000L;
+        check("gold nextChange +60m",
+                AdvancePolicy.nextChangeForTier(tierT0, AdvancePolicy.CLASS_GOLD,
+                        60, 30, 15) == tierT0 + 60L * 60000L, true);
+        check("silver nextChange +30m",
+                AdvancePolicy.nextChangeForTier(tierT0, AdvancePolicy.CLASS_SILVER,
+                        60, 30, 15) == tierT0 + 30L * 60000L, true);
+        check("other nextChange +15m",
+                AdvancePolicy.nextChangeForTier(tierT0, AdvancePolicy.CLASS_OTHER,
+                        60, 30, 15) == tierT0 + 15L * 60000L, true);
+        // Guard still honors the scheduled tier interval.
+        check("30m silver not cut at 15m",
+                AdvancePolicy.intervalAdvanceAllowed(tierT0 + 15L * 60000L, tierT0, 30),
+                false);
+        check("30m silver fires at 30m",
+                AdvancePolicy.intervalAdvanceAllowed(tierT0 + 30L * 60000L, tierT0, 30),
+                true);
+
         if (failures > 0) {
             System.out.println(failures + " advance-policy test failure(s)");
             System.exit(1);
