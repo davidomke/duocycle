@@ -322,6 +322,29 @@ public class FavoritesPolicyTest {
         }
         check("weighted never current, always in pool", weightedInPool, true);
 
+        // Tier count labels (v0.3.29 Cycle-card headings).
+        check("count label zero",
+                FavoritesPolicy.pictureCountLabel(0).equals("0 pictures"), true);
+        check("count label one",
+                FavoritesPolicy.pictureCountLabel(1).equals("1 picture"), true);
+        check("count label many",
+                FavoritesPolicy.pictureCountLabel(2632).equals("2632 pictures"), true);
+        check("count label negative clamps",
+                FavoritesPolicy.pictureCountLabel(-3).equals("0 pictures"), true);
+        check("gold detail breakdown",
+                FavoritesPolicy.goldCountDetail(5, 7).equals(
+                        "Most beloved: 5 gold stars + 7 priority-name pictures"), true);
+        check("gold detail singular",
+                FavoritesPolicy.goldCountDetail(1, 1).equals(
+                        "Most beloved: 1 gold star + 1 priority-name picture"), true);
+        check("gold detail empty keeps explainer",
+                FavoritesPolicy.goldCountDetail(0, 0).equals(
+                        "Most beloved: gold stars + priority-name pictures"), true);
+        checkInt("others count", FavoritesPolicy.othersCount(100, 12, 30), 58);
+        checkInt("others count all tiered", FavoritesPolicy.othersCount(42, 12, 30), 0);
+        checkInt("others count never negative",
+                FavoritesPolicy.othersCount(10, 12, 30), 0);
+
         if (failures > 0) {
             System.out.println(failures + " favorites-policy test failure(s)");
             System.exit(1);

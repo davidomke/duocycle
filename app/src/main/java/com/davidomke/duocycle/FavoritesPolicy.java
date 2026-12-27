@@ -103,6 +103,28 @@ public final class FavoritesPolicy {
         return TIER_NONE;
     }
 
+    /** "1 picture" / "N pictures" for the Cycle-card tier counts. */
+    public static String pictureCountLabel(int n) {
+        int c = Math.max(0, n);
+        return c + (c == 1 ? " picture" : " pictures");
+    }
+
+    /** Gold breakdown under Gold stay: manual gold stars plus
+     *  priority-name (auto-gold) pictures. */
+    public static String goldCountDetail(int manualGold, int autoGold) {
+        int m = Math.max(0, manualGold), a = Math.max(0, autoGold);
+        if (m == 0 && a == 0) {
+            return "Most beloved: gold stars + priority-name pictures";
+        }
+        return "Most beloved: " + m + " gold star" + (m == 1 ? "" : "s")
+                + " + " + a + " priority-name picture" + (a == 1 ? "" : "s");
+    }
+
+    /** Everything-else count: total minus the two tier pools. */
+    public static int othersCount(int total, int gold, int silver) {
+        return Math.max(0, total - Math.max(0, gold) - Math.max(0, silver));
+    }
+
     public static String tierLabel(int tier) {
         if (tier == TIER_GOLD) return "gold";
         if (tier == TIER_SILVER) return "silver";

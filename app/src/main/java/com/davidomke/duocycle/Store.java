@@ -659,7 +659,7 @@ public final class Store {
     public static final class FavCounts {
         public int total, starred, auto, boosted, excluded;
         /** Effective tier totals (gold includes auto-gold). */
-        public int gold, silver;
+        public int gold, silver, others;
         /** Manual-only totals, and auto-gold (gold with no manual tier). */
         public int manualGold, manualSilver, autoGold;
     }
@@ -691,6 +691,7 @@ public final class Store {
             if (x && a && !ms && !mg) fc.excluded++;
             if (tier != FavoritesPolicy.TIER_NONE) fc.boosted++;
         }
+        fc.others = FavoritesPolicy.othersCount(fc.total, fc.gold, fc.silver);
         return fc;
     }
 

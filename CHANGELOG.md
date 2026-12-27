@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.3.29 — 2026-12-27
+
+- Tier counts in the Cycle card: each timer heading now shows how
+  many pictures are in that tier — "Gold stay — N pictures" with
+  the gold-stars vs priority-name breakdown underneath, "Silver
+  stay — N pictures", "Everything else — N pictures" (total minus
+  both tier pools). Counts refresh live on star cycling,
+  priority-names save, folder rescan, and exclude/restore in the
+  favorites manager, from the same FavCounts the boost line and
+  Diagnostics read. Count-label/breakdown/others math is pure
+  FavoritesPolicy logic with unit tests.
+
 ## v0.3.28 — 2026-12-26
 
 - Favorite tiers: gold = most beloved, silver = secondary

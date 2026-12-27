@@ -101,6 +101,8 @@ public class MainActivity extends Activity {
     private TextView notifStatusText;
     private Button favButton;
     private TextView favCountsText;
+    private TextView goldStayTitle, goldStayDetail;
+    private TextView silverStayTitle, othersTitle;
     private Button viewFavoritesButton;
     private boolean backfillRunning;
     private boolean pendingPriorityToast;
@@ -513,18 +515,25 @@ public class MainActivity extends Activity {
         LinearLayout cycle = card();
         cycle.addView(eyebrow("CYCLE"));
         addSpace(cycle, 10);
-        cycle.addView(text("★ Gold stay", 16.5f, TEXT, true));
-        cycle.addView(text("Most beloved: gold stars + priority-name pictures",
-                13.5f, MUTED, false));
+        goldStayTitle = text("★ Gold stay", 16.5f, TEXT, true);
+        cycle.addView(goldStayTitle);
+        goldStayDetail = text(
+                "Most beloved: gold stars + priority-name pictures",
+                13.5f, MUTED, false);
+        cycle.addView(goldStayDetail);
         favIntervalRow = chipRow();
         cycle.addView(favIntervalRow);
         addSpace(cycle, 10);
-        cycle.addView(text("★ Silver stay", 16.5f, TEXT, true));
+        silverStayTitle = text("★ Silver stay", 16.5f, TEXT, true);
+        cycle.addView(silverStayTitle);
         cycle.addView(text("Secondary favorites: silver stars", 13.5f, MUTED, false));
         silverIntervalRow = chipRow();
         cycle.addView(silverIntervalRow);
         addSpace(cycle, 10);
-        cycle.addView(text("Everything else", 16.5f, TEXT, true));
+        othersTitle = text("Everything else", 16.5f, TEXT, true);
+        cycle.addView(othersTitle);
+        cycle.addView(text("The rest of the folder — an occasional surprise",
+                13.5f, MUTED, false));
         intervalRow = chipRow();
         cycle.addView(intervalRow);
         addSpace(cycle, 10);
@@ -1023,6 +1032,25 @@ public class MainActivity extends Activity {
                             ? Color.rgb(192, 200, 216) : Color.WHITE);
         }
         Store.FavCounts fc = Store.favCounts(this);
+        // Tier counts beside each timer (v0.3.29), live via every
+        // refreshStatus: star cycle, priority-names save, rescan,
+        // exclude/restore, and the tick's widget-star pickup.
+        if (goldStayTitle != null) {
+            goldStayTitle.setText("★ Gold stay — "
+                    + FavoritesPolicy.pictureCountLabel(fc.gold));
+        }
+        if (goldStayDetail != null) {
+            goldStayDetail.setText(FavoritesPolicy.goldCountDetail(
+                    fc.manualGold, fc.autoGold));
+        }
+        if (silverStayTitle != null) {
+            silverStayTitle.setText("★ Silver stay — "
+                    + FavoritesPolicy.pictureCountLabel(fc.silver));
+        }
+        if (othersTitle != null) {
+            othersTitle.setText("Everything else — "
+                    + FavoritesPolicy.pictureCountLabel(fc.others));
+        }
         if (viewFavoritesButton != null) {
             viewFavoritesButton.setText("★  View favorites"
                     + (fc.boosted > 0 ? " (" + fc.boosted + ")" : ""));
