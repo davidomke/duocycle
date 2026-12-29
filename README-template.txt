@@ -1,7 +1,19 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: v0.3.29, github.com/davidomke/duocycle
+Status: v0.3.30, github.com/davidomke/duocycle
+  - SHUFFLE WITHOUT REPEATS (v0.3.30): new switch in the CYCLE
+    card under Shuffle. Shuffle draws come from a bag holding
+    every picture once, so nothing repeats until the whole folder
+    has shown; then the bag refills (never repeating the picture
+    on screen). The bag survives restarts and updates, favorites
+    shown by the boost leave the bag too, and a rescan drops
+    deleted pictures and slots new ones into the remaining bag
+    without bringing back ones already shown this round. The
+    switch shows "bag: N of M left", and Diagnostics shows the
+    same count. Turning it on turns Shuffle on; turning Shuffle
+    off turns it off. Previous and folder-order mode are
+    unchanged.
   - TIER COUNTS (v0.3.29): the CYCLE card now shows how many
     pictures are in each tier beside its timer — "Gold stay —
     N pictures" with the breakdown of gold stars vs priority-name

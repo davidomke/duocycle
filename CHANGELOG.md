@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.3.30 — 2026-12-29
+
+- Shuffle without repeats: new Cycle-card switch under Shuffle.
+  Shuffle draws come from a persisted bag holding every picture
+  once, so nothing repeats until the whole folder has shown; the
+  bag then refills without repeating the showing picture. The bag
+  (entry keys, plus a known-keys list) survives restarts and
+  updates; favorites shown by the boost and manager tap-to-show
+  leave the bag; rescans drop vanished pictures and slot new ones
+  into the remaining bag at shuffled positions without resurrecting
+  already-shown ones. The switch sub-line and Diagnostics show
+  "bag: N of M left/remaining"; Now Showing reads "shuffled, no
+  repeats". Turning it on turns Shuffle on, turning Shuffle off
+  turns it off; the bag is kept while off. Previous and
+  folder-order mode unchanged. Pure ShuffleBag logic unit-tested
+  (full-round permutation, refill boundary, stale keys, boost
+  removal, rescan reconcile).
+
 ## v0.3.29 — 2026-12-27
 
 - Tier counts in the Cycle card: each timer heading now shows how

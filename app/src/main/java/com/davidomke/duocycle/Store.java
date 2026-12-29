@@ -98,7 +98,7 @@ public final class Store {
         return out;
     }
 
-    public static void saveEntries(Context c, List<Entry> entries) {
+    public static synchronized void saveEntries(Context c, List<Entry> entries) {
         StringBuilder sb = new StringBuilder();
         for (Entry e : entries) {
             sb.append(nz(e.prefix)).append('\t')
@@ -112,10 +112,34 @@ public final class Store {
         // back-stack (stored indices) is no longer trustworthy. Same for
         // the favorites-boost cadence counter + sequential resume index.
         // Starred keys are entry prefixes, so stars survive rescans.
-        prefs(c).edit().putString("entries", sb.toString())
+        SharedPreferences.Editor ed = prefs(c).edit()
+                .putString("entries", sb.toString())
                 .remove("historyStack")
                 .remove("advanceCounter")
-                .remove("seqResumeIndex").apply();
+                .remove("seqResumeIndex");
+        // Shuffle bag (v0.3.30): reconcile with the scanned folder —
+        // vanished keys drop, new keys join the remaining bag. The
+        // scan flow lands on index 0, so that entry counts as showing.
+        if (shuffleNoRepeat(c)) {
+            List<String> all = entryKeys(entries);
+            List<String> bag = ShuffleBag.reconcile(
+                    ShuffleBag.decode(prefs(c).getString("shuffleBag", "")),
+                    ShuffleBag.decode(prefs(c).getString("shuffleBagKnown", "")),
+                    all, entries.isEmpty() ? null : entries.get(0).prefix,
+                    new Random());
+            ed.putString("shuffleBag", ShuffleBag.encode(bag))
+              .putString("shuffleBagKnown", ShuffleBag.encode(all));
+            log(c, "shuffle bag reconciled on scan: " + bag.size()
+                    + " of " + all.size() + " left");
+        }
+        ed.apply();
+    }
+
+    /** Entry keys (prefixes) in scan order, for the shuffle bag. */
+    private static List<String> entryKeys(List<Entry> entries) {
+        List<String> keys = new ArrayList<>();
+        for (Entry e : entries) keys.add(e.prefix);
+        return keys;
     }
 
     /**
@@ -172,6 +196,20 @@ public final class Store {
                 } catch (NumberFormatException ignored) { }
             }
             ed.putString("historyStack", hb.toString());
+        }
+        // Shuffle bag (v0.3.30): same reconcile as a fresh scan, but
+        // the showing picture is the preserved current entry. This
+        // path also serves delete (the deleted key drops out).
+        if (shuffleNoRepeat(c)) {
+            List<String> all = entryKeys(entries);
+            List<String> bag = ShuffleBag.reconcile(
+                    ShuffleBag.decode(p.getString("shuffleBag", "")),
+                    ShuffleBag.decode(p.getString("shuffleBagKnown", "")),
+                    all, mappedCur != null ? curPrefix : null, new Random());
+            ed.putString("shuffleBag", ShuffleBag.encode(bag))
+              .putString("shuffleBagKnown", ShuffleBag.encode(all));
+            log(c, "shuffle bag reconciled on preserving rescan: "
+                    + bag.size() + " of " + all.size() + " left");
         }
         ed.commit();
         log(c, "entries resaved preserving state: " + entries.size()
@@ -377,6 +415,62 @@ public final class Store {
         log(c, "notificationControls=" + on);
     }
     public static boolean shuffle(Context c) { return prefs(c).getBoolean("shuffle", false); }
+    /**
+     * Shuffle without repeats (v0.3.30): shuffle draws come from a
+     * persisted bag, so every picture shows once before any repeats
+     * (boost picks leave the bag too). Default OFF — plain shuffle
+     * is unchanged until asked for. Turning it on also turns Shuffle
+     * on (it is a kind of shuffle); turning Shuffle off turns this
+     * off. The bag itself is kept while off, so re-enabling resumes
+     * the round, reconciled against the folder as it stands then.
+     */
+    public static boolean shuffleNoRepeat(Context c) {
+        return prefs(c).getBoolean("shuffleNoRepeat", false);
+    }
+    public static synchronized void setShuffle(Context c, boolean on) {
+        SharedPreferences.Editor ed = prefs(c).edit().putBoolean("shuffle", on);
+        if (!on && shuffleNoRepeat(c)) {
+            ed.putBoolean("shuffleNoRepeat", false);
+            log(c, "shuffleNoRepeat=false (shuffle turned off)");
+        }
+        ed.commit();
+        log(c, "shuffle=" + on);
+    }
+    public static synchronized void setShuffleNoRepeat(Context c, boolean on) {
+        SharedPreferences.Editor ed = prefs(c).edit()
+                .putBoolean("shuffleNoRepeat", on);
+        if (on) {
+            ed.putBoolean("shuffle", true);
+            // Start (or resume) the round against the folder as it
+            // stands: reconcile keeps an existing bag's remaining
+            // pictures, drops vanished ones, slots new ones in.
+            List<Entry> entries = loadEntries(c);
+            List<String> all = entryKeys(entries);
+            Entry cur = currentEntry(c);
+            List<String> bag = ShuffleBag.reconcile(
+                    ShuffleBag.decode(prefs(c).getString("shuffleBag", "")),
+                    ShuffleBag.decode(prefs(c).getString("shuffleBagKnown", "")),
+                    all, cur != null ? cur.prefix : null, new Random());
+            ed.putString("shuffleBag", ShuffleBag.encode(bag))
+              .putString("shuffleBagKnown", ShuffleBag.encode(all));
+            log(c, "shuffleNoRepeat=true, bag " + bag.size()
+                    + " of " + all.size() + " left");
+        } else {
+            log(c, "shuffleNoRepeat=false (bag kept for re-enable)");
+        }
+        ed.commit();
+    }
+    /** Bag status for UI/diagnostics: {remaining in bag, folder total}.
+     *  Remaining counts only keys still in the folder. */
+    public static int[] shuffleBagStatus(Context c) {
+        List<Entry> entries = loadEntries(c);
+        Set<String> valid = new HashSet<>(entryKeys(entries));
+        int remaining = 0;
+        for (String k : ShuffleBag.decode(prefs(c).getString("shuffleBag", ""))) {
+            if (valid.contains(k)) remaining++;
+        }
+        return new int[]{remaining, entries.size()};
+    }
     public static int dimPercent(Context c) { return prefs(c).getInt("dimPercent", 15); }
     public static int singleSource(Context c) { return prefs(c).getInt("singleSource", SOURCE_TOP); }
     /**
@@ -779,6 +873,11 @@ public final class Store {
         // advance resumes there. Empty boosted pool = normal advance.
         boolean boostedPick = false;
         boolean boostTurnEmptyPool = false;
+        // Shuffle bag (v0.3.30): non-null when this advance changes
+        // the bag (draw, or a boost pick leaving it); persisted with
+        // the advance commit below so bag and index move together.
+        List<String> newBag = null;
+        boolean bagRefilled = false;
         int advanceCounter = prefs(c).getInt("advanceCounter", 0);
         int seqResume = prefs(c).getInt("seqResumeIndex", -1);
         boolean clearResume = false;
@@ -816,8 +915,43 @@ public final class Store {
                     boostTurnEmptyPool = pool.length == 0;
                 }
             }
+            if (boostedPick && shuffleNoRepeat(c)) {
+                // A favorite shown by the boost has shown this round:
+                // take it out of the bag so shuffle doesn't serve it
+                // again before the bag refills.
+                newBag = ShuffleBag.removeKey(
+                        ShuffleBag.decode(prefs(c).getString("shuffleBag", "")),
+                        entries.get(nextIdx).prefix);
+            }
             if (!boostedPick) {
-                if (shuffle(c)) {
+                if (shuffle(c) && shuffleNoRepeat(c)) {
+                    // Draw from the bag: every picture once before any
+                    // repeats. Manual Next and interval alike.
+                    ShuffleBag.Draw d = ShuffleBag.draw(
+                            ShuffleBag.decode(prefs(c).getString("shuffleBag", "")),
+                            entryKeys(entries), entries.get(cur).prefix,
+                            new Random());
+                    int drawn = -1;
+                    if (d.key != null) {
+                        for (int i = 0; i < entries.size(); i++) {
+                            if (d.key.equals(entries.get(i).prefix) && i != cur) {
+                                drawn = i;
+                                break;
+                            }
+                        }
+                    }
+                    if (drawn >= 0) {
+                        nextIdx = drawn;
+                        newBag = d.bag;
+                        bagRefilled = d.refilled;
+                    } else {
+                        // Bag could not serve (shouldn't happen with
+                        // >1 entries): plain shuffle fallback.
+                        Random r = new Random();
+                        do { nextIdx = r.nextInt(entries.size()); } while (nextIdx == cur);
+                        log(c, "shuffle bag draw fell back to plain shuffle");
+                    }
+                } else if (shuffle(c)) {
                     Random r = new Random();
                     do { nextIdx = r.nextInt(entries.size()); } while (nextIdx == cur);
                 } else if (seqResume >= 0 && seqResume < entries.size()) {
@@ -861,6 +995,9 @@ public final class Store {
                 ed.remove("seqResumeIndex");
             }
         }
+        if (newBag != null) {
+            ed.putString("shuffleBag", ShuffleBag.encode(newBag));
+        }
         ed.commit();
         String name = entries.get(nextIdx).displayName();
         log(c, "advance (" + reason + ") -> [" + nextIdx + "/" + entries.size() + "] "
@@ -871,7 +1008,10 @@ public final class Store {
                 + (boostedPick ? " [favorites boost " + FavoritesPolicy.boostLabel(boostEvery(c))
                         + ", advance #" + advanceCounter + "]" : "")
                 + (boostTurnEmptyPool ? " [boost turn but boosted pool empty — star a "
-                        + "picture or enable auto-favorite names]" : ""));
+                        + "picture or enable auto-favorite names]" : "")
+                + (newBag != null ? " [shuffle bag: " + newBag.size()
+                        + " of " + entries.size() + " left"
+                        + (bagRefilled ? ", refilled" : "") + "]" : ""));
         // Keep any home-screen widget in sync no matter who advanced
         // (interval tick, double-tap, in-app button, widget Next).
         // Engines redraw via the service's prefs listener + redrawAll callers.
@@ -908,6 +1048,12 @@ public final class Store {
         if (index != cur || phase != 0) {
             ed.putString("historyStack", AdvancePolicy.pushHistory(
                     prefs(c).getString("historyStack", ""), cur, phase));
+        }
+        if (shuffleNoRepeat(c)) {
+            // Shown by hand counts as shown this round (v0.3.30).
+            ed.putString("shuffleBag", ShuffleBag.encode(ShuffleBag.removeKey(
+                    ShuffleBag.decode(prefs(c).getString("shuffleBag", "")),
+                    entries.get(index).prefix)));
         }
         ed.commit();
         String name = entries.get(index).displayName();

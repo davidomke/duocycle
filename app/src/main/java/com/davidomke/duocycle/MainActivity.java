@@ -95,6 +95,8 @@ public class MainActivity extends Activity {
     private boolean diagExpanded = false;
     private LinearLayout intervalRow, favIntervalRow, silverIntervalRow, dimRow, sourceRow, photoSourceRow, boostRow, fitRow;
     private Switch shuffleSwitch;
+    private Switch noRepeatSwitch;
+    private TextView noRepeatDetail;
     private Switch doubleTapSwitch;
     private Switch autoFavSwitch;
     private Switch notifSwitch;
@@ -558,14 +560,58 @@ public class MainActivity extends Activity {
         shuffleSwitch.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 boolean nowOn = shuffleSwitch.isChecked();
-                Store.prefs(MainActivity.this).edit().putBoolean("shuffle", nowOn).apply();
-                Store.log(MainActivity.this, "shuffle=" + nowOn);
-                toast(nowOn ? "Shuffle on" : "Shuffle off — folder order");
+                boolean noRepeatWasOn = Store.shuffleNoRepeat(MainActivity.this);
+                Store.setShuffle(MainActivity.this, nowOn);
+                toast(nowOn ? "Shuffle on"
+                        : noRepeatWasOn
+                                ? "Shuffle off — folder order (no-repeats off too)"
+                                : "Shuffle off — folder order");
                 refreshAll();
             }
         });
         shuffleRow.addView(shuffleSwitch);
         cycle.addView(shuffleRow);
+        // Shuffle without repeats (v0.3.30): bag draw, every picture
+        // once before any repeats. Turning it on turns Shuffle on;
+        // turning Shuffle off turns this off.
+        addSpace(cycle, 8);
+        LinearLayout noRepeatRow = new LinearLayout(this);
+        noRepeatRow.setOrientation(LinearLayout.HORIZONTAL);
+        noRepeatRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout noRepeatLabels = new LinearLayout(this);
+        noRepeatLabels.setOrientation(LinearLayout.VERTICAL);
+        noRepeatLabels.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        noRepeatLabels.addView(text("Shuffle without repeats", 16.5f, TEXT, true));
+        noRepeatDetail = text(
+                "Every picture shows once before any repeats",
+                13.5f, MUTED, false);
+        noRepeatLabels.addView(noRepeatDetail);
+        noRepeatRow.addView(noRepeatLabels);
+        noRepeatSwitch = new Switch(this);
+        noRepeatSwitch.setShowText(false);
+        noRepeatSwitch.setThumbTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{Color.WHITE, Color.rgb(190, 195, 215)}));
+        noRepeatSwitch.setTrackTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{PURPLE, Color.rgb(70, 64, 100)}));
+        noRepeatSwitch.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean nowOn = noRepeatSwitch.isChecked();
+                Store.setShuffleNoRepeat(MainActivity.this, nowOn);
+                if (nowOn) {
+                    int[] bag = Store.shuffleBagStatus(MainActivity.this);
+                    toast("Shuffle without repeats on — bag: " + bag[0]
+                            + " of " + bag[1] + " left");
+                } else {
+                    toast("Shuffle without repeats off — plain shuffle");
+                }
+                refreshAll();
+            }
+        });
+        noRepeatRow.addView(noRepeatSwitch);
+        cycle.addView(noRepeatRow);
         addSpace(cycle, 12);
         // Favorites boost: every Nth advance picks from the boosted
         // pools (gold/silver tiers) so the user's favorite
@@ -997,7 +1043,8 @@ public class MainActivity extends Activity {
                 tier == FavoritesPolicy.TIER_GOLD ? "gold"
                         : tier == FavoritesPolicy.TIER_SILVER ? "silver" : "others",
                 Store.scheduledIntervalMin(this),
-                Store.shuffle(this) ? "  •  shuffled" : "", fav));
+                Store.shuffleNoRepeat(this) ? "  •  shuffled, no repeats"
+                        : Store.shuffle(this) ? "  •  shuffled" : "", fav));
     }
 
     private void refreshStatus() {
@@ -1050,6 +1097,17 @@ public class MainActivity extends Activity {
         if (othersTitle != null) {
             othersTitle.setText("Everything else — "
                     + FavoritesPolicy.pictureCountLabel(fc.others));
+        }
+        if (noRepeatDetail != null) {
+            if (Store.shuffleNoRepeat(this)) {
+                int[] bag = Store.shuffleBagStatus(this);
+                noRepeatDetail.setText(
+                        "Every picture shows once before any repeats"
+                                + "  •  bag: " + bag[0] + " of " + bag[1] + " left");
+            } else {
+                noRepeatDetail.setText(
+                        "Every picture shows once before any repeats");
+            }
         }
         if (viewFavoritesButton != null) {
             viewFavoritesButton.setText("★  View favorites"
@@ -1242,6 +1300,8 @@ public class MainActivity extends Activity {
             }
         }
         shuffleSwitch.setChecked(Store.shuffle(this));
+        if (noRepeatSwitch != null)
+            noRepeatSwitch.setChecked(Store.shuffleNoRepeat(this));
         if (doubleTapSwitch != null) doubleTapSwitch.setChecked(Store.doubleTapEnabled(this));
         if (boostRow != null) {
             boostRow.removeAllViews();
@@ -1330,6 +1390,12 @@ public class MainActivity extends Activity {
           .append(FavoritesPolicy.tierLabel(Store.currentTier(this)))
           .append(" (scheduled ").append(Store.scheduledIntervalMin(this))
           .append(" min)\n");
+        int[] bagStatus = Store.shuffleBagStatus(this);
+        sb.append("Shuffle: ").append(Store.shuffle(this) ? "ON" : "OFF")
+          .append("; without repeats: ")
+          .append(Store.shuffleNoRepeat(this) ? "ON" : "OFF")
+          .append("; bag ").append(bagStatus[0])
+          .append(" of ").append(bagStatus[1]).append(" remaining\n");
         sb.append("Notification controls: ")
           .append(Store.notificationControls(this) ? "ON" : "OFF")
           .append(" (permission ")
