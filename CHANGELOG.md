@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.3.31 — 2026-12-29
+
+- Pair-name matching generalized: names like
+  0028_01_Top_Pixar_..._Jessie / 0028_02_Bottom_Pixar_..._Buzz
+  (01/02 sequence before the Top/Bottom word, different character
+  name after it) now pair up instead of scanning as two half-pairs
+  shown on both screens. PairParser first groups by exact prefix
+  as before, then merges orphan half-pairs whose prefixes differ
+  only by the trailing 01/02 sequence, when exactly one orphan top
+  and one orphan bottom share the normalized base; a purely
+  numeric base also needs a shared stem after the role word.
+  Leading Top_/Bottom_ names pair by leading id. The role word
+  must be its own [-_]-delimited token, so laptop/desktop never
+  match; existing -top/-bottom packs parse identically and
+  orphans stay half-pairs. Diagnostics now shows complete pairs /
+  half-pairs / singles. Rescan the folder after installing.
+  Unit-tested in build-apk.sh (Jessie/Buzz, Hulkbuster/Hulk,
+  leading role, named base, laptop/desktop/mountaintop, orphans,
+  numeric-without-stem, ambiguous base).
+
 ## v0.3.30 — 2026-12-29
 
 - Shuffle without repeats: new Cycle-card switch under Shuffle.

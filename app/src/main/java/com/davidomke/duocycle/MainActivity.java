@@ -1135,7 +1135,7 @@ public class MainActivity extends Activity {
             folderTitle.setText(folderName);
             folderDetail.setText(pairs + (pairs == 1 ? " pair" : " pairs")
                     + (singles > 0 ? ", " + singles + " singles" : "")
-                    + " found. Pairs are matched by their -top / -bottom names. "
+                    + " found. Pairs are matched by their top / bottom names. "
                     + "★ " + fc.gold + " gold, ★ " + fc.silver + " silver, "
                     + fc.boosted + " in the boost pools.");
         }
@@ -1429,6 +1429,15 @@ public class MainActivity extends Activity {
               .append("subfolder (e.g. alex-beach.jpg, Alex/IMG_1234.jpg). ")
               .append("Camera names like IMG_1234.jpg in the root folder match nothing.\n");
         }
+        int completePairs = 0, halfPairs = 0, singlePics = 0;
+        for (Store.Entry e : Store.loadEntries(this)) {
+            if (!e.isPair()) singlePics++;
+            else if (e.topUri != null && e.bottomUri != null) completePairs++;
+            else halfPairs++;
+        }
+        sb.append("Pictures: ").append(completePairs).append(" complete pairs, ")
+          .append(halfPairs).append(" half-pairs (one screen's file only), ")
+          .append(singlePics).append(" singles\n");
         Store.Entry curEntry = Store.currentEntry(this);
         if (curEntry != null) {
             sb.append("Current: ").append(curEntry.prefix)

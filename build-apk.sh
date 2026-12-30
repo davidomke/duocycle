@@ -13,7 +13,7 @@ AJAR="$SDK/platforms/android-35/android.jar"
 APP=app/src/main
 B=build
 STAMP="$(TZ=America/Detroit date +%Y%m%d-%H%M)"
-VERSION="0.3.30"
+VERSION="0.3.31"
 VERSION_NAME="$VERSION-$STAMP"
 VERSION_CODE="$(TZ=America/Detroit date +%s)"
 VERSION_CODE=$((VERSION_CODE / 60))   # epoch minutes, monotonic
@@ -65,6 +65,27 @@ else
 fi
 printf 'wall1.jpg\nwall2.png\nnotes.txt\n' \
   | java -cp "$B/test" PairParserTest 0 2
+# v0.3.31: 01/02 sequence before the role token (Jessie top / Buzz bottom)
+printf '0028_01_Top_Pixar_Phone_Wallpapers_Toy_Story_Jessie.jpg\n0028_02_Bottom_Pixar_Phone_Wallpapers_Buzz_Lightyear.jpg\n0193_01_Top_Disney_Infinity_Hulkbuster_Original_promo.jpg\n0193_02_Bottom_Disney_Infinity_Hulk_Original_promo.jpg\n' \
+  | java -cp "$B/test" PairParserTest 2 0
+# leading role token, paired by leading id
+printf 'Top_0028_Jessie.jpg\nBottom_0028_Buzz.jpg\n' \
+  | java -cp "$B/test" PairParserTest 1 0
+# named base with sequence, no shared stem needed
+printf 'scene_01-top-jessie.jpg\nscene_02-bottom-buzz.jpg\n' \
+  | java -cp "$B/test" PairParserTest 1 0
+# false positives: top inside a word is not a role token
+printf 'my-laptop.jpg\ndesktop-wallpaper.png\nmountaintop.jpg\n' \
+  | java -cp "$B/test" PairParserTest 0 3
+# orphans stay half-pairs (shown on both screens, as before)
+printf 'scene-top.jpg\n0028_01_Top_Pixar_Jessie.jpg\n' \
+  | java -cp "$B/test" PairParserTest 2 0
+# numeric base without a shared stem does not merge
+printf '0028_01_Top_Jessie.jpg\n0028_02_Bottom_Buzz.jpg\n' \
+  | java -cp "$B/test" PairParserTest 2 0
+# ambiguous normalized base (two orphan tops) does not merge
+printf 'a_01-top-x.jpg\na_1-top-y.jpg\na_02-bottom-z.jpg\n' \
+  | java -cp "$B/test" PairParserTest 3 0
 
 echo "== advance-policy test (interval clamp/guard, double-tap, previous/history) =="
 javac -encoding UTF-8 -d "$B/test" \

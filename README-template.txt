@@ -1,7 +1,18 @@
 DuoCycle — dual-screen wallpaper cycler + widgets
 BUILD: __STAMP__  (check this matches the app header and the APK filename)
 Package: com.davidomke.duocycle
-Status: v0.3.30, github.com/davidomke/duocycle
+Status: v0.3.31, github.com/davidomke/duocycle
+  - PAIR NAMES (v0.3.31): pair detection now understands names
+    like 0028_01_Top_Pixar_..._Jessie / 0028_02_Bottom_Pixar_...
+    _Buzz, where a 01/02 sequence sits before the Top/Bottom word
+    and the character name differs after it. Before, those scanned
+    as two half-pairs, so Jessie showed on both screens instead of
+    Jessie on top and Buzz below. Leading Top_/Bottom_ names pair
+    too. Existing -top/-bottom packs are unchanged, and words like
+    laptop/desktop still do not count. After installing, tap
+    Rescan in the WALLPAPER FOLDER card so the folder is re-read
+    with the new matching; Diagnostics now shows complete pairs,
+    half-pairs, and singles.
   - SHUFFLE WITHOUT REPEATS (v0.3.30): new switch in the CYCLE
     card under Shuffle. Shuffle draws come from a bag holding
     every picture once, so nothing repeats until the whole folder
